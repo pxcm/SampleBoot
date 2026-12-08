@@ -34,6 +34,11 @@ browser stays inside autorun/mods), put an empty file named
 itself, as if it were alone on the card. MPCTRACKER 0.1.0 and MPC 600 S need this
 (MPCTRACKER 0.1.1 no longer does).
 
+SampQOL keeps its settings (mpcqol.conf, for its 16 USB outputs) at the top
+of the card and reads them from the folder above its own: SampleBoot shows
+that file there for SampQOL only. Another OS that needs the same can have an
+empty file named "sampleboot.rootfiles" in its folder.
+
 Folders starting with "." or "_" are skipped, so renaming one to
 "_Melodee 0.2.0" hides it without deleting it.
 

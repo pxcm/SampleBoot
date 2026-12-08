@@ -67,6 +67,8 @@ stay on the same card.
 - Every audio setting it touches is put back before the chosen system starts.
 - `last-boot.log` on the card tells what happened at the last boot, and
   `boot-history.log` keeps the last 10 boots, each with its date.
+- `detected-firmware.txt` says which stock firmware the MPC runs, for tools
+  that read the card from a computer.
 
 **Your look**
 
@@ -139,7 +141,7 @@ SampleBoot's `autorun.sh` to the top of the card again.
 
 **Back up your SD card first.**
 
-1. Download `SampleBoot-1.0.6.zip` from
+1. Download `SampleBoot-1.0.7.zip` from
    [Releases](../../releases) and unzip it.
 2. Copy its `autorun` folder and its `autorun.sh` file to the top level of the
    SD card. (Firmware 1.3.0.12 only needs the folder; 1.4 needs the file too.)
@@ -274,7 +276,7 @@ it were alone on the card. Nothing on the card is moved.
 | `BEEP` | 100 | Level of the countdown beeps, 1–100, scaled by Main Volume (0 = no beeps) |
 | `GRACE` | 60 | Seconds a system gets to start before the stock app starts instead |
 | `BOOT_HISTORY` | 10 | Boots whose logs are kept in `boot-history.log`, each with its date; 0 = none |
-| `ROOT_FILES` | `"mpcqol.conf"` | Settings files an OS keeps at the card root and reads from the folder above its own; SampleBoot shows them in the folder above the system's own too (`autorun/mods/<name>/` for a release copied as it is, else `autorun/mods/`) (SampQOL's 16 USB outputs need this). Not done for systems with `sampleboot.inplace`, which find them by themselves |
+| `ROOT_FILES` | `"mpcqol.conf"` | Settings files an OS keeps at the card root and reads from the folder above its own; SampleBoot shows them in the folder above the system's own too (`autorun/mods/<name>/` for a release copied as it is, else `autorun/mods/`) (SampQOL's 16 USB outputs need this). Only for SampQOL, or a system with an empty `sampleboot.rootfiles` file in its folder; not for systems with `sampleboot.inplace`, which find them by themselves |
 | `SPLASH` | `"dark"` | Splash screen: `"dark"`, `"light"`, `"off"`, or a name of your own to show `splash-<name>.png` (320×240) from `autorun/sampleboot/` |
 | `SPLASH_TIME` | 2 | Seconds the splash stays on screen; turning or pushing the encoder skips it |
 | `ROTATE` | `auto` | Screen rotation on firmware 1.4: `auto`, `0`, `90`, `180` or `270`. Not in the file: add the line only if the menu shows turned |

@@ -1,8 +1,31 @@
 # Changelog
 
-## Unreleased
+## 1.0.7
+
+**Added**
+- `autorun/sampleboot/detected-firmware.txt`: the stock firmware this MPC
+  runs, written at every boot as `<sha256> <version>` (`unknown` for a
+  firmware SampleBoot doesn't know yet), for tools that read the card from a
+  computer. `firmware.txt` is the list of known firmwares shipped with
+  SampleBoot, not this MPC's.
+- `sampleboot.rootfiles`: an empty file in a system's folder asks for the
+  `ROOT_FILES` binds, for a system other than SampQOL that needs them.
+
+**Fixed**
+- Nothing a system starts keeps a file on the card open any more, so a
+  system can unmount the card (USB drive mode, for example)
+  ([#13](https://github.com/pxcm/SampleBoot/issues/13)). The start script's
+  output goes to RAM and is added to `last-boot.log` once the script returns;
+  SampleBoot adds each log line and closes the file; the system gets its
+  input from `/dev/null`.
+- The `ROOT_FILES` binds (SampQOL's `mpcqol.conf`) are made only for SampQOL,
+  recognised by an `mpcqol*.so` in its folder, or for a system with a
+  `sampleboot.rootfiles` file. Other systems see the card as it is on disk,
+  with no mount inside it, and no copy of `mpcqol.conf` is left in their
+  folder above ([#14](https://github.com/pxcm/SampleBoot/issues/14)).
 
 **Changed**
+- `last-boot.log` gives the exit code of the system's start script.
 - `LICENSE` and `LICENSE-DejaVu.txt` are also in `autorun/sampleboot/`, so
   they stay with the card files when an installer copies only those (MPC SXL's
   installer does).

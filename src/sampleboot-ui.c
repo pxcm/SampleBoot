@@ -53,7 +53,7 @@
 #define MAX_ENTRIES 64
 #define BAR 46        /* height of the top and bottom bars */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.0.6"
+#define VERSION "1.0.7"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_SW 2.0    /* their stroke width, px */
 #define SPLASH_REVEAL 0.8  /* seconds the splash takes to appear, line by line */
@@ -468,6 +468,20 @@ static void *fw_thread(void *arg) {
         if (t) fclose(t);
     }
     logf_("stock binary sha256 %s, firmware %s", hex[0] ? hex : "(unreadable)", fw_version[0] ? fw_version : "unknown");
+    /* The firmware this MPC runs, for tools that read the card from a
+     * computer: "<sha256> <version>", the same shape as firmware.txt lines,
+     * rewritten at every boot. firmware.txt itself is the list of known
+     * firmwares shipped with SampleBoot, not this MPC's. */
+    if (hex[0]) {
+        char tmp[1100], dst[1100];
+        snprintf(dst, sizeof dst, "%s/sampleboot/detected-firmware.txt", opt_autorun);
+        snprintf(tmp, sizeof tmp, "%s.tmp", dst);
+        FILE *o = fopen(tmp, "w");
+        if (o) {
+            fprintf(o, "%s %s\n", hex, fw_version[0] ? fw_version : "unknown");
+            if (fclose(o) == 0) rename(tmp, dst); else remove(tmp);
+        }
+    }
     fw_done = 1;
     return NULL;
 }

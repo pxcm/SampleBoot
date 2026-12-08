@@ -88,6 +88,16 @@ and using it, see the [README](../README.md).
   writes the real one. A bind of the whole OS folder over `autorun` was tried
   in a 1.0.1 build and dropped as the default: it adds `<card>/autorun` to
   `/proc/mounts`, and MPC Simple then takes that for the card root.
+  Since 1.0.7 these binds are made only for SampQOL (an `mpcqol*.so` in its
+  folder) or a system whose folder has a `sampleboot.rootfiles` file: any
+  mount inside the card stops a system from unmounting it (USB drive mode),
+  so other systems get none.
+- Before starting the OS, the script moves its own output from
+  `last-boot.log` to `/run/sampleboot/os-output.log` and gives the OS
+  `/dev/null` as input; the output is added to `last-boot.log` when the start
+  script returns, and later lines are appended one at a time. Nothing the OS
+  starts inherits an open file on the card, so it can unmount the card
+  (since 1.0.7).
 - That bind is still used, per OS, when the OS folder holds a file named
   `sampleboot.inplace`: `mount --bind autorun/mods/<name> autorun`, then the
   start script runs from `autorun/`. For OSes that take the card as the
@@ -112,7 +122,8 @@ and using it, see the [README](../README.md).
         sampleboot.conf           settings and colours
         sampleboot.original.conf  the original settings
         splash-dark.png, splash-light.png   the splash screens
-        firmware.txt              sha256 of the stock binary -> firmware version
+        firmware.txt              sha256 of the stock binary -> firmware version (known firmwares)
+        detected-firmware.txt     the firmware this MPC runs: "<sha256> <version>", every boot
         sampleboot.txt, .png      optional name and image of the stock entry
         last                      last choice
         last-boot.log             log of the last boot

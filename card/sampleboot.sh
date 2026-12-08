@@ -9,9 +9,8 @@
 # 2. runs that folder's start script (the one its autorun.json names, as the
 #    firmware would: autorun.sh, launcher.sh, ...), or starts the stock app.
 #    An OS folder with a sampleboot.inplace file runs from autorun/ itself;
-#    for the others, settings files that an OS keeps at the card root
-#    (ROOT_FILES) are shown in mods/ too, where it looks for them from its
-#    folder;
+#    for SampQOL, settings files that it keeps at the card root (ROOT_FILES)
+#    are shown in the folder above its own too, where it looks for them;
 # 3. if no app is running GRACE seconds later, starts the stock app.
 
 DIR=${1:?}
@@ -41,16 +40,22 @@ if [ "$BOOT_HISTORY" -gt 0 ] 2>/dev/null && [ -s "$B/last-boot.log" ]; then
             END { for (i = 1; i <= NR; i++) if (blk[i] > b - n) print line[i] }' > "$B/boot-history.tmp" &&
         mv -f "$B/boot-history.tmp" "$B/boot-history.log"
 fi
-exec > "$B/last-boot.log" 2>&1   # log of this boot, readable from a computer
+# The log of this boot, readable from a computer. It is opened in append mode,
+# so log() can also add lines with a file of its own; and before an OS starts,
+# this shell's output moves to RAM: nothing it starts keeps a file on the card
+# open, so the OS can unmount the card (USB drive mode, for example).
+LOG="$B/last-boot.log"
+: > "$LOG"
+exec >> "$LOG" 2>&1
 echo "===== $(date -u '+%Y-%m-%d %H:%M:%S') UTC ====="
 
-log() { echo "$(cut -d' ' -f1 /proc/uptime) $*"; }
+log() { echo "$(cut -d' ' -f1 /proc/uptime) $*" >> "$LOG"; }
 # The last line of a boot is written to the card at once: the card may be
 # read from a computer (SD card access) without a restart.
 done_log() { log "$@"; sync; }
 
 stock() {
-    [ -x "$RUN/sampleboot-ui" ] && "$RUN/sampleboot-ui" --volume-restore
+    [ -x "$RUN/sampleboot-ui" ] && "$RUN/sampleboot-ui" --volume-restore >> "$LOG" 2>&1
     done_log "starting the stock Akai app"
     systemctl start ac50.service 2>/dev/null
     exit 0
@@ -122,7 +127,7 @@ fi
 # its folder is then bound over autorun/, and it runs from where it would be
 # without SampleBoot. Not done for every OS: OSes that find the card in
 # /proc/mounts, as MPC Simple does, would take the bound autorun/ for the
-# card. The binding ends at power-off; this log stays open across it.
+# card. The binding ends at power-off.
 if [ -e "$M/sampleboot.inplace" ] || { [ "$ABOVE" != "$MODS" ] && [ -e "$ABOVE/sampleboot.inplace" ]; }; then
     if mount --bind "$M" "$DIR" 2>/dev/null; then
         log "mods/$id runs from autorun/ (sampleboot.inplace)"
@@ -135,20 +140,33 @@ fi
 # Some OSes keep a settings file at the card root and read it from "the
 # folder above their own", which is the card root only when they sit in
 # autorun/. SampQOL 0.3.0 does so with mpcqol.conf, and turns its 16 USB
-# outputs on from it. Each file of ROOT_FILES found at the card root is shown
-# in the folder above the OS's own (mods/, or mods/<name>/ for a release
-# copied as it is) too, by binding the file itself: the OS reads and writes the one at
-# the card root. (Binding the OS's whole folder over autorun/ would also do,
+# outputs on from it. For SampQOL (its folder has an mpcqol*.so) or an OS
+# whose folder has a sampleboot.rootfiles file, each file of ROOT_FILES found
+# at the card root is shown in the folder above the OS's own (mods/, or
+# mods/<name>/ for a release copied as it is) too, by binding the file
+# itself: the OS reads and writes the one at the card root. (Binding the OS's whole folder over autorun/ would also do,
 # but OSes that find the card in /proc/mounts, as MPC Simple does, would then
 # take autorun/ for the card.) The binding ends at power-off; the first time,
 # a copy of the file is left there to bind onto.
 # Not for an OS that runs from autorun/ (sampleboot.inplace): the folder above
 # its own is the card root, so it finds these files there by itself, and an
 # extra writable mount would only get in its way (Am MOD refuses to start
-# with one).
+# with one). Nor for any other OS: an extra mount inside the card would only
+# stop it from unmounting the card (USB drive mode, for example).
 CARD=${DIR%/*}
-if [ "$M" = "$DIR" ]; then
-    [ -n "$ROOT_FILES" ] && log "mods/$id runs from autorun/: ROOT_FILES not needed"
+wants_root_files() {
+    for f in "$M"/mpcqol*.so "$M/sampleboot.rootfiles" "$ABOVE/sampleboot.rootfiles"; do
+        [ "$f" = "$MODS/sampleboot.rootfiles" ] && continue
+        [ -e "$f" ] && return 0
+    done
+    return 1
+}
+if [ -z "$ROOT_FILES" ]; then
+    :
+elif [ "$M" = "$DIR" ]; then
+    log "mods/$id runs from autorun/: ROOT_FILES not needed"
+elif ! wants_root_files; then
+    log "mods/$id: ROOT_FILES not needed (not SampQOL, no sampleboot.rootfiles)"
 else
     A=${ABOVE#"$DIR/"}
     for f in $ROOT_FILES; do
@@ -162,8 +180,12 @@ fi
 log "running mods/$id/$S"
 # On firmware 1.4, OSes built on sample-base (Melodee 0.8 and later) start once
 # per power-on unless the start was asked for; this start is.
-SAMPLE_BASE_ASKED=1 /bin/sh "$M/$S" 2>&1
-log "autorun of $id returned, waiting for the app"
+# Its output goes to RAM, and is added to the log once its script returns.
+exec > "$RUN/os-output.log" 2>&1 < /dev/null
+SAMPLE_BASE_ASKED=1 /bin/sh "$M/$S"
+rc=$?
+cat "$RUN/os-output.log" >> "$LOG" 2>/dev/null
+log "autorun of $id returned (exit $rc), waiting for the app"
 
 # Safety net: if no app runs within GRACE seconds, start the stock app.
 i=0

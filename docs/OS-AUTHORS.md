@@ -65,8 +65,10 @@ SampleBoot (no `ROOT_FILES` binds). Don't use it if you read `/proc/mounts`: the
   (`<card>/MySystem/`), found from `$CARD`.
 - Files at the card root found from "the folder above" (as SampQOL's
   `mpcqol.conf`) are the ones that break. SampleBoot works around
-  `mpcqol.conf` itself (`ROOT_FILES`), but a new one would need a new
-  workaround.
+  `mpcqol.conf` itself (`ROOT_FILES`, for SampQOL only). Another system that
+  needs it can ship an empty `sampleboot.rootfiles` file in its folder, but
+  finding your files as above is better: every bind is a mount inside the
+  card.
 
 **A good example: Melodee 0.6.8.** Everything the program needs is inside its
 `autorun` folder (`autorun/melodee/`), found from the script's own folder, so
@@ -81,6 +83,13 @@ folder named after the system, `<card>/Melodee/`.
 - If you change the USB gadget (audio channels, mass storage, webcam), put it
   back when you exit.
 - Don't write to the internal storage unless the user asked for it.
+- If you unmount the card (USB drive mode, for example): since SampleBoot
+  1.0.7 nothing SampleBoot starts keeps a file on the card open, and a system
+  gets no mounts inside the card unless it asks for them
+  (`sampleboot.inplace`, `sampleboot.rootfiles`). With those, unmount the
+  binds first.
+- The stock firmware the MPC runs is in
+  `<card>/autorun/sampleboot/detected-firmware.txt` (`<sha256> <version>`).
 
 ## 5. Offer a restart
 
