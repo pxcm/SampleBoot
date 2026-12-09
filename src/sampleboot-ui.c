@@ -52,9 +52,12 @@
 #define H 240
 #define FRAME_BYTES (W * H * 4)
 #define MAX_ENTRIES 64
-#define BAR 46        /* height of the top and bottom bars */
+#define BAR 46        /* height of the top and bottom bars, for laying out their text */
+#define BAR_TOP_H 45  /* the top bar covers rows 0-44, its line is row 44 */
+#define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
+/* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev3"
+#define VERSION "1.1.0-dev4"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_SW 2.0    /* their stroke width, px */
 #define SPLASH_REVEAL 0.8  /* seconds the splash takes to appear, line by line */
@@ -566,14 +569,14 @@ static struct {
     uint32_t list_bg, list_text, list_sel_bg, list_sel_text, list_info;
     uint32_t shift_bg, shift_text, shift_line, shift_key;
 } th = {
-    0x000000, 0x8a8a94, 0xffffff, 0x8a8a94,
-    0x000000, 0x8a8a94, 0xffffff, 0x8a8a94, 0xe1e1e4,
+    0x000000, 0x212123, 0xffffff, 0x8a8a94,
+    0x000000, 0x212123, 0xffffff, 0x8a8a94, 0xe1e1e4,
     0x000000, 0xff0000, 0xaa0000,
     0x000000, 0x18181c, 0xd62828, 0xffffff, 0xe1e1e4, 0x8a8a94,
     0x000000, 0xffffff,
     73, 73, 78,
     0x000000, 0xe1e1e4, 0xd62828, 0xffffff, 0x8a8a94,
-    0x000000, 0xffffff, 0x8a8a94, 0x212121,
+    0x000000, 0xffffff, 0x212123, 0x212121,
 };
 
 static const struct { const char *key; uint32_t *colour; int *percent; } theme_keys[] = {
@@ -718,8 +721,8 @@ static void draw_top_bar(int countdown) {
         /* three keys, as the buttons below the screen: 2 px from the edges,
          * 3 px apart, the middle one 1 px wider */
         static const int kx[3] = {2, 108, 215}, kw[3] = {103, 104, 103};
-        fill(0, 0, W, BAR, th.shift_bg, 255);
-        fill(0, BAR - 2, W, 2, th.shift_line, 255);
+        fill(0, 0, W, BAR_TOP_H, th.shift_bg, 255);
+        fill(0, BAR_TOP_H - 1, W, 1, th.shift_line, 255);
         for (int k = 0; k < 3; k++) {
             fill(kx[k], 2, kw[k], SKEY_H, th.shift_key, 255);      /* the key's colour */
             if (shift_png) continue;
@@ -731,7 +734,7 @@ static void draw_top_bar(int countdown) {
                 }
         }
         if (shift_png)                                         /* shift-keys.png: its own light and shadow */
-            for (int y = 0; y < BAR; y++)
+            for (int y = 0; y < BAR_TOP_H - 1; y++)
                 for (int x = 0; x < W; x++) {
                     const uint8_t *q = shift_png + 4 * (y * W + x);
                     if (q[3]) blend_px(x, y, rgb(q[0], q[1], q[2]), q[3]);
@@ -740,8 +743,8 @@ static void draw_top_bar(int countdown) {
             if (lab[k][0]) text_center(&FONT_LABEL, kx[k] + kw[k] / 2, 27, lab[k], kw[k] - 10, th.shift_text);
         return;
     }
-    fill(0, 0, W, BAR, th.top_bg, pct(th.top_opacity));
-    fill(0, BAR - 2, W, 2, th.top_line, 255);
+    fill(0, 0, W, BAR_TOP_H, th.top_bg, pct(th.top_opacity));
+    fill(0, BAR_TOP_H - 1, W, 1, th.top_line, 255);
     text(&FONT_NAME, 14, 28, "SampleBoot", th.top_title);
     if (countdown >= 0) {
         snprintf(buf, sizeof buf, "Auto start in %d s", countdown);
@@ -749,14 +752,13 @@ static void draw_top_bar(int countdown) {
     }
 }
 
-#define LIST_ROW 24
-#define LIST_INFO_H 22
+#define LIST_ROW 25   /* 6 rows between the bars */
 /* List view: one system per row, the chosen one highlighted. */
 static void draw_list(int sel, int countdown) {
     char buf[160];
     for (int k = 0; k < W * H; k++) fb[k] = th.list_bg;
-    int top = BAR, rows = (H - LIST_INFO_H - BAR) / LIST_ROW;
-    int y_pad = (H - LIST_INFO_H - BAR - rows * LIST_ROW) / 2;
+    int top = BAR_TOP_H, rows = (BAR_BOT_Y - BAR_TOP_H) / LIST_ROW;
+    int y_pad = (BAR_BOT_Y - BAR_TOP_H - rows * LIST_ROW) / 2;
     int first = sel - rows / 2;
     if (first > n_entries - rows) first = n_entries - rows;
     if (first < 0) first = 0;
@@ -766,7 +768,7 @@ static void draw_list(int sel, int countdown) {
         if (i == sel) { fill(0, y, W, LIST_ROW, th.list_sel_bg, 255); c = th.list_sel_text; }
         char name[200];
         fit(&FONT_LABEL, entry_label(i), W - 28 - 10, name, sizeof name);
-        text(&FONT_LABEL, 14, y + 17, name, c);
+        text(&FONT_LABEL, 14, y + 18, name, c);
     }
     if (n_entries > rows) {                             /* scroll bar */
         int track = rows * LIST_ROW, y0 = top + y_pad;
@@ -775,9 +777,10 @@ static void draw_list(int sel, int countdown) {
         fill(W - 5, y0, 2, track, th.list_info, 90);
         fill(W - 6, y, 4, h, th.list_info, 255);
     }
-    fill(0, H - LIST_INFO_H, W, 1, th.bot_line, 255);
+    fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, 255);  /* bottom bar, for the knobs later */
+    fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
     snprintf(buf, sizeof buf, "%d / %d   \xc2\xb7   turn to browse   \xc2\xb7   push to start", sel + 1, n_entries);
-    text_center(&FONT_SMALL, W / 2, H - 7, buf, W - 16, th.list_info);
+    text_center(&FONT_SMALL, W / 2, H - 16, buf, W - 16, th.bot_info);
     draw_top_bar(countdown);
 }
 
@@ -787,8 +790,8 @@ static void draw_menu(int sel, int countdown) {
     draw_entry_bg(sel);
     draw_top_bar(countdown);
     /* bottom bar */
-    fill(0, H - BAR, W, BAR, th.bot_bg, pct(th.bot_opacity));
-    fill(0, H - BAR, W, 2, th.bot_line, 255);
+    fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, pct(th.bot_opacity));
+    fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
     text_center(&FONT_NAME, W / 2, H - 25, entry_label(sel), W - 64, th.bot_name);
     snprintf(buf, sizeof buf, "%d / %d   \xc2\xb7   turn to browse   \xc2\xb7   push to start", sel + 1, n_entries);
     text_center(&FONT_SMALL, W / 2, H - 8, buf, W - 16, th.bot_info);
@@ -822,8 +825,8 @@ static void draw_message(const char *msg) {
 static void draw_starting(int sel) {
     char buf[200];
     draw_entry_bg(sel);
-    fill(0, H - BAR, W, BAR, th.bot_bg, pct(th.bot_opacity));
-    fill(0, H - BAR, W, 2, th.bot_line, 255);
+    fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, pct(th.bot_opacity));
+    fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
     snprintf(buf, sizeof buf, "Starting %s", entry_label(sel));
     text_center(&FONT_NAME, W / 2, H - 17, buf, W - 24, th.bot_name);
 }

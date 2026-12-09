@@ -2,9 +2,16 @@
 
 ## 1.1.0 (in progress)
 
+**Changed**
+- The lines under the top bar and over the bottom bar are 1 px and dark grey
+  (`#212123`). (1.1.0-dev4)
+
 **Added**
 - **List view.** SHIFT + the right button above the screen switches between
   the full-screen carousel and a list of the systems. (1.1.0-dev1)
+- The list fills exactly the space between the two bars (6 rows), so only the
+  middle changes when the view changes; its bottom bar shows the position and
+  the controls. (1.1.0-dev4)
 - **Sort order.** SHIFT + the middle button above the screen sorts the
   systems A-Z or Z-A; the stock firmware stays first. (1.1.0-dev1)
 - While SHIFT is held, the top bar shows what the buttons above the screen do,
