@@ -11,7 +11,9 @@
   as three keys (1.1.0-dev2, from a mockup by the author).
 - `VIEW` and `SORT` in `sampleboot.conf`; the last choice made on the MPC is
   kept in `autorun/sampleboot/menu.state`. New theme keys `LIST_*` and
-  `SHIFT_BAR_*` (`SHIFT_BAR_KEY` tints the keys). (1.1.0-dev1, dev2)
+  `SHIFT_BAR_*`: `SHIFT_BAR_KEY` is the colour of the keys, with their light
+  and shadow drawn over it; a `shift-keys.png` (320 px wide, transparent) in
+  `autorun/sampleboot/` replaces that light and shadow. (1.1.0-dev1 to dev3)
 
 ## 1.0.7
 

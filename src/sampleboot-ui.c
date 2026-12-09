@@ -54,7 +54,7 @@
 #define MAX_ENTRIES 64
 #define BAR 46        /* height of the top and bottom bars */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev2"
+#define VERSION "1.1.0-dev3"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_SW 2.0    /* their stroke width, px */
 #define SPLASH_REVEAL 0.8  /* seconds the splash takes to appear, line by line */
@@ -573,7 +573,7 @@ static struct {
     0x000000, 0xffffff,
     73, 73, 78,
     0x000000, 0xe1e1e4, 0xd62828, 0xffffff, 0x8a8a94,
-    0x000000, 0xffffff, 0x8a8a94, 0xffffff,
+    0x000000, 0xffffff, 0x8a8a94, 0x212121,
 };
 
 static const struct { const char *key; uint32_t *colour; int *percent; } theme_keys[] = {
@@ -691,6 +691,19 @@ static void draw_entry_bg(int i) {
 }
 
 static int shift_held;   /* SHIFT is down: the top bar shows what the buttons above the screen do */
+static uint8_t *shift_png;   /* autorun/sampleboot/shift-keys.png, RGBA, 320 px wide: drawn over the keys instead of their usual light and shadow */
+
+static void load_shift_png(void) {
+    char path[1100];
+    int w, h, n;
+    snprintf(path, sizeof path, "%s/sampleboot/shift-keys.png", opt_autorun);
+    if (!is_file(path, NULL)) return;
+    uint8_t *img = stbi_load(path, &w, &h, &n, 4);
+    if (!img) { logf_("shift-keys.png: cannot read it"); return; }
+    if (w != W || h < BAR) { logf_("shift-keys.png: %dx%d, should be %d px wide and at least %d high", w, h, W, BAR); stbi_image_free(img); return; }
+    shift_png = img;
+    logf_("shift-keys.png: used for the keys of the SHIFT bar");
+}
 
 /* The top bar: "SampleBoot" and the countdown, or, while SHIFT is held, the
  * three buttons above the screen with what each one does. */
@@ -707,16 +720,24 @@ static void draw_top_bar(int countdown) {
         static const int kx[3] = {2, 108, 215}, kw[3] = {103, 104, 103};
         fill(0, 0, W, BAR, th.shift_bg, 255);
         fill(0, BAR - 2, W, 2, th.shift_line, 255);
-        int tr = th.shift_key >> 16 & 255, tg = th.shift_key >> 8 & 255, tb = th.shift_key & 255;
         for (int k = 0; k < 3; k++) {
-            for (int y = 0; y < SKEY_H; y++)
+            fill(kx[k], 2, kw[k], SKEY_H, th.shift_key, 255);      /* the key's colour */
+            if (shift_png) continue;
+            for (int y = 0; y < SKEY_H; y++)                     /* its light and shadow */
                 for (int i = 0; i < kw[k]; i++) {
-                    int v = i < SKEY_EDGE ? skey_left[y][i]
-                          : i >= kw[k] - SKEY_EDGE ? skey_right[y][i - (kw[k] - SKEY_EDGE)] : skey_mid[y];
-                    fb[(2 + y) * W + kx[k] + i] = rgb(v * tr / 255, v * tg / 255, v * tb / 255);
+                    skey_px q = i < SKEY_EDGE ? skey_left[y][i]
+                              : i >= kw[k] - SKEY_EDGE ? skey_right[y][i - (kw[k] - SKEY_EDGE)] : skey_mid[y];
+                    if (q.a) blend_px(kx[k] + i, 2 + y, rgb(q.v, q.v, q.v), q.a);
                 }
-            if (lab[k][0]) text_center(&FONT_LABEL, kx[k] + kw[k] / 2, 27, lab[k], kw[k] - 10, th.shift_text);
         }
+        if (shift_png)                                         /* shift-keys.png: its own light and shadow */
+            for (int y = 0; y < BAR; y++)
+                for (int x = 0; x < W; x++) {
+                    const uint8_t *q = shift_png + 4 * (y * W + x);
+                    if (q[3]) blend_px(x, y, rgb(q[0], q[1], q[2]), q[3]);
+                }
+        for (int k = 0; k < 3; k++)
+            if (lab[k][0]) text_center(&FONT_LABEL, kx[k] + kw[k] / 2, 27, lab[k], kw[k] - 10, th.shift_text);
         return;
     }
     fill(0, 0, W, BAR, th.top_bg, pct(th.top_opacity));
@@ -1828,6 +1849,7 @@ int main(int argc, char **argv) {
     read_theme();
     read_menu_state();
     scan_entries();
+    load_shift_png();
     logf_("view: %s, sort: %s", view_mode == VIEW_LIST ? "list" : "carousel", sort_mode == SORT_ZA ? "Z-A" : "A-Z");
 
     if (render_dir) {               /* test mode: every screen to PPM files */
