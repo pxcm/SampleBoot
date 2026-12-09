@@ -99,7 +99,7 @@ starts from `autorun` should work. These are the ones known to work so far.
 | ODDFORM | 1.2.0 beta | – | User report | | – |
 | Rhythmer OS | 0.2.0 – 0.3.0 | 0.3.0 | Tested; 1.4: user report | Keep its `Rhythmer` and `Samples` folders at the card root | [jazzyrhythmer.github.io/mpc-sample](https://jazzyrhythmer.github.io/mpc-sample/) |
 | MPC SXL | alpha.0.1.0 | – | Tested | Install it with the SampleBoot option of its installer, or see [MPC SXL](#mpc-sxl) | [mpcsxl.com](https://mpcsxl.com) |
-| MPC Calculator | 0.1.1-beta | – | Tested | | – |
+| MPC Calculator | 0.1.1-beta | – | Tested | | [2wenty2wo/MPC-Calculator](https://github.com/2wenty2wo/MPC-Calculator) |
 
 The firmware columns show the versions known to work. *Not yet*: the system
 itself runs only on 1.3.0.12 for now (Am MOD changes the stock app of
