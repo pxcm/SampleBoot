@@ -57,9 +57,9 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev5"
+#define VERSION "1.1.0-dev6"
 #define ARROW_H 18      /* height of the browse arrows, px */
-#define ARROW_X 12.5    /* centre of the left one from the left edge (the right one mirrors it) */
+#define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
 #define SPLASH_REVEAL 0.8  /* seconds the splash takes to appear, line by line */
 
@@ -755,7 +755,7 @@ static void draw_top_bar(int countdown) {
 
 #define LIST_ROW 25   /* 6 rows between the bars */
 
-/* The browse arrows, 8 px from the edges, centred in the bottom bar. */
+/* The browse arrows, centred in the bottom bar, as far from the sides as from the bottom. */
 static void draw_arrows(void) {
     if (n_entries < 2) return;
     double cy = (BAR_BOT_Y + H) / 2.0;   /* the tip on row 217, the middle of rows 196-239 */
