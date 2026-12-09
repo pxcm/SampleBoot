@@ -89,16 +89,17 @@ starts from `autorun` should work. These are the ones known to work so far.
 | System | Firmware 1.3.0.12 | Firmware 1.4.0.8 | Checked by | Notes | From |
 |---|---|---|---|---|---|
 | Stock firmware | ✓ | ✓ | Tested; 1.4: user report | On 1.4, checked in the [Virtual MPC Sample](https://github.com/orrpunk-art/virtual-mpc-sample) emulator and on a real MPC | Akai Professional |
-| SampQOL OS | 0.1.4.7 – 0.5.0 | – | Tested | 0.5.0: copy its release folder as it is (SampleBoot 1.0.6 or later). 16 USB outputs: SampleBoot 1.0.1 or later | [beatops.io/sampqol](https://beatops.io/sampqol) |
-| Melodee | 0.1.0 – 0.11.0 | 0.10.4 | Tested; 1.4: user report | Update it by replacing its folder | [keremimo/melodee-sample](https://github.com/keremimo/melodee-sample) |
-| MPC Simple | 1.0 Beta 1 – Beta 14 | – | Tested | | [mpcsimple.com](https://mpcsimple.com/) |
+| SampQOL OS | 0.1.4.7 – 0.5.2 | – | Tested | 0.5.0: copy its release folder as it is (SampleBoot 1.0.6 or later). 16 USB outputs: SampleBoot 1.0.1 or later | [beatops.io/sampqol](https://beatops.io/sampqol) |
+| Melodee | 0.1.0 – 0.13.1 | 0.10.4 | Tested; 1.4: user report | Update it by replacing its folder | [keremimo/melodee-sample](https://github.com/keremimo/melodee-sample) |
+| MPC Simple | 1.0 Beta 1 – Beta 16 | – | Tested | | [mpcsimple.com](https://mpcsimple.com/) |
 | MPCTRACKER | 0.1.0 – 0.1.1 | – | Tested | 0.1.0 needs an empty `sampleboot.inplace` file in its folder (SampleBoot 1.0.2 or later); 0.1.1 doesn't | [jeffwebb-to/mpc-sample-tracker](https://github.com/jeffwebb-to/mpc-sample-tracker) |
-| MPC 600 S | v1.7b – v2.0N | – | Tested | Needs an empty `sampleboot.inplace` file in its folder (SampleBoot 1.0.2 or later) | [LA-2500/MPC-600-S](https://github.com/LA-2500/MPC-600-S) |
+| MPC 600 S | v1.7b – v2.1A | – | Tested | Needs an empty `sampleboot.inplace` file in its folder (SampleBoot 1.0.2 or later) | [LA-2500/MPC-600-S](https://github.com/LA-2500/MPC-600-S) |
 | Am MOD | r30d-beta3 – r32c | Not yet | Tested | Needs SampleBoot 1.0.3 or later | [AlekseyMalykh/am-mod](https://github.com/AlekseyMalykh/am-mod) |
 | DFOS | V.0.1.105 – V.0.2.0 | – | Tested | | – |
 | ODDFORM | 1.2.0 beta | – | User report | | – |
 | Rhythmer OS | 0.2.0 – 0.3.0 | 0.3.0 | Tested; 1.4: user report | Keep its `Rhythmer` and `Samples` folders at the card root | [jazzyrhythmer.github.io/mpc-sample](https://jazzyrhythmer.github.io/mpc-sample/) |
 | MPC SXL | alpha.0.1.0 | – | Tested | Install it with the SampleBoot option of its installer, or see [MPC SXL](#mpc-sxl) | [mpcsxl.com](https://mpcsxl.com) |
+| MPC Calculator | 0.1.1-beta | – | Tested | | – |
 
 The firmware columns show the versions known to work. *Not yet*: the system
 itself runs only on 1.3.0.12 for now (Am MOD changes the stock app of
