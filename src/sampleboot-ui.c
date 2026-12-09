@@ -57,7 +57,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev9"
+#define VERSION "1.1.0-dev10"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -778,7 +778,7 @@ static void draw_top_bar(int countdown) {
     char buf[160];
     if (shift_held) {
         const char *lab[3] = {
-            shift_sel_fav ? "Remove fav." : "Add fav.",
+            "",   /* a star: white, yellow when the system is a favourite */
             fav_only ? "Show all" : "Favourites",
             view_mode == VIEW_LIST ? "Full screen" : "List view",
         };
@@ -803,7 +803,8 @@ static void draw_top_bar(int countdown) {
                     const uint8_t *q = shift_png + 4 * (y * W + x);
                     if (q[3]) blend_px(x, y, rgb(q[0], q[1], q[2]), q[3]);
                 }
-        for (int k = 0; k < 3; k++)
+        draw_star(kx[0] + kw[0] / 2.0, 22.5, 9, shift_sel_fav ? th.fav_star : th.shift_text);
+        for (int k = 1; k < 3; k++)
             if (lab[k][0]) text_center(&FONT_LABEL, kx[k] + kw[k] / 2, 27, lab[k], kw[k] - 10, th.shift_text);
         return;
     }
@@ -1965,6 +1966,7 @@ int main(int argc, char **argv) {
         view_mode = VIEW_LIST; draw_menu(1, opt_timeout); snprintf(p, sizeof p, "%s/knobs_list.ppm", render_dir); save_ppm(p);
         knobs_until = 0; view_mode = VIEW_CAROUSEL;
         shift_sel_fav = entries[2].fav; shift_held = 1; draw_menu(2, opt_timeout); snprintf(p, sizeof p, "%s/shift_fav.ppm", render_dir); save_ppm(p);
+        shift_sel_fav = entries[4].fav; draw_menu(4, opt_timeout); snprintf(p, sizeof p, "%s/shift_fav_on.ppm", render_dir); save_ppm(p);
         shift_held = 0;
         draw_message("Switching off\xe2\x80\xa6"); snprintf(p, sizeof p, "%s/off.ppm", render_dir); save_ppm(p);
         static const char *styles[] = {"dark", "light"};

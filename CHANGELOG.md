@@ -21,7 +21,8 @@
   firmware stays first. While a knob turns, the bottom bar shows three boxes
   under K1, K2 and K3. (1.1.0-dev1; on K2 since dev9)
 - **Favourites.** SHIFT + the left button above the screen adds the system
-  shown to the favourites or removes it; a star marks them. SHIFT + the middle
+  shown to the favourites or removes it; a star marks them. The left key
+  shows a star: white, yellow when the system is a favourite (dev10). SHIFT + the middle
   button shows only the stock firmware and the favourites, or everything.
   Kept in `menu.state`. (1.1.0-dev9)
 - While SHIFT is held, the top bar shows what the buttons above the screen do,
