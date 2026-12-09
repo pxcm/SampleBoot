@@ -57,7 +57,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev7"
+#define VERSION "1.1.0-dev8"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -802,7 +802,7 @@ static void draw_menu(int sel, int countdown) {
     /* bottom bar */
     fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, pct(th.bot_opacity));
     fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
-    text_center(&FONT_NAME, W / 2, H - 25, entry_label(sel), W - 64, th.bot_name);
+    text_center(&FONT_TITLE, W / 2, H - 25, entry_label(sel), W - 64, th.bot_name);
     snprintf(buf, sizeof buf, "%d / %d   \xc2\xb7   turn to browse   \xc2\xb7   push to start", sel + 1, n_entries);
     text_center(&FONT_SMALL, W / 2, H - 8, buf, W - 16, th.bot_info);
     draw_arrows();

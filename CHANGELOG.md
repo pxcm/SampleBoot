@@ -8,6 +8,8 @@
 - The browse arrows are thinner (1.2 px), centred in the bottom bar and
   shown in the list view too, as far from the sides as from the bottom
   (13 px). (1.1.0-dev5, dev6)
+- The system's name in the full-screen bottom bar is a little smaller (15 px
+  instead of 17). (1.1.0-dev8)
 
 **Added**
 - **List view.** SHIFT + the right button above the screen switches between
