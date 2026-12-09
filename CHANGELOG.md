@@ -17,8 +17,13 @@
 - The list fills exactly the space between the two bars (6 rows), so only the
   middle changes when the view changes; its bottom bar shows the position and
   the controls. (1.1.0-dev4)
-- **Sort order.** SHIFT + the middle button above the screen sorts the
-  systems A-Z or Z-A; the stock firmware stays first. (1.1.0-dev1)
+- **Sort order.** Turning K2 sorts the systems A-Z or Z-A; the stock
+  firmware stays first. While a knob turns, the bottom bar shows three boxes
+  under K1, K2 and K3. (1.1.0-dev1; on K2 since dev9)
+- **Favourites.** SHIFT + the left button above the screen adds the system
+  shown to the favourites or removes it; a star marks them. SHIFT + the middle
+  button shows only the stock firmware and the favourites, or everything.
+  Kept in `menu.state`. (1.1.0-dev9)
 - While SHIFT is held, the top bar shows what the buttons above the screen do,
   as three keys (1.1.0-dev2, from a mockup by the author).
 - `VIEW` and `SORT` in `sampleboot.conf`; the last choice made on the MPC is
