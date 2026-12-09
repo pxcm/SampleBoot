@@ -53,7 +53,7 @@
 #define MAX_ENTRIES 64
 #define BAR 46        /* height of the top and bottom bars */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.0.7"
+#define VERSION "1.1.0-dev1"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_SW 2.0    /* their stroke width, px */
 #define SPLASH_REVEAL 0.8  /* seconds the splash takes to appear, line by line */
@@ -202,6 +202,13 @@ typedef struct {
 static entry_t entries[MAX_ENTRIES];
 static int n_entries;
 
+/* Menu view and sort order: VIEW and SORT in sampleboot.conf, then the last
+ * choice made on the MPC (SHIFT + the buttons above the screen), kept in
+ * autorun/sampleboot/menu.state. */
+enum { VIEW_CAROUSEL, VIEW_LIST };
+enum { SORT_AZ, SORT_ZA };
+static int view_mode = VIEW_CAROUSEL, sort_mode = SORT_AZ;
+
 static const char *IMG_EXT[] = {"png", "jpg", "jpeg", "bmp", "raw"};
 
 static int is_file(const char *p, off_t *size) {
@@ -303,7 +310,50 @@ static int entry_script(const char *dir, char *out, size_t outsz) {
 }
 
 static int cmp_entry(const void *a, const void *b) {
-    return strcasecmp(((const entry_t *)a)->label, ((const entry_t *)b)->label);
+    int c = strcasecmp(((const entry_t *)a)->label, ((const entry_t *)b)->label);
+    if (!c) c = strcmp(((const entry_t *)a)->id, ((const entry_t *)b)->id);
+    return sort_mode == SORT_ZA ? -c : c;
+}
+
+/* Sorts the systems after the stock entry, which always stays first. */
+static void sort_entries(void) {
+    if (n_entries > 2) qsort(&entries[1], n_entries - 1, sizeof(entry_t), cmp_entry);
+}
+
+static int parse_view(const char *v) {
+    if (!strcasecmp(v, "list")) return VIEW_LIST;
+    if (!strcasecmp(v, "carousel")) return VIEW_CAROUSEL;
+    return -1;
+}
+static int parse_sort(const char *v) {
+    if (!strcasecmp(v, "az") || !strcasecmp(v, "a-z")) return SORT_AZ;
+    if (!strcasecmp(v, "za") || !strcasecmp(v, "z-a")) return SORT_ZA;
+    return -1;
+}
+
+/* autorun/sampleboot/menu.state: "VIEW=list" and "SORT=za" lines. */
+static void read_menu_state(void) {
+    char path[1100], line[128];
+    snprintf(path, sizeof path, "%s/sampleboot/menu.state", opt_autorun);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        int v;
+        if (!strncmp(line, "VIEW=", 5) && (v = parse_view(line + 5)) >= 0) view_mode = v;
+        if (!strncmp(line, "SORT=", 5) && (v = parse_sort(line + 5)) >= 0) sort_mode = v;
+    }
+    fclose(f);
+}
+
+static void write_menu_state(void) {
+    char path[1100], tmp[1110];
+    snprintf(path, sizeof path, "%s/sampleboot/menu.state", opt_autorun);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) { logf_("menu.state: cannot write (%s)", strerror(errno)); return; }
+    fprintf(f, "VIEW=%s\nSORT=%s\n", view_mode == VIEW_LIST ? "list" : "carousel", sort_mode == SORT_ZA ? "za" : "az");
+    if (fclose(f) == 0) rename(tmp, path); else remove(tmp);
 }
 
 static void scan_entries(void) {
@@ -344,7 +394,8 @@ static void scan_entries(void) {
         snprintf(m->script, sizeof m->script, "%s%s", release ? "autorun/" : "", script);
     }
     closedir(d);
-    qsort(&entries[first], n_entries - first, sizeof(entry_t), cmp_entry);
+    (void)first;
+    sort_entries();
     for (int i = 0; i < n_entries; i++)
         logf_("entry %d: %s [%s] script: %s, image: %s", i + 1, entries[i].label, entries[i].id,
               entries[i].script[0] ? entries[i].script : "-",
@@ -511,6 +562,8 @@ static struct {
     uint32_t pop_shade, pop_bg, pop_border, pop_title, pop_text, pop_info;
     uint32_t off_bg, off_text;
     int top_opacity, bot_opacity, pop_shade_opacity;
+    uint32_t list_bg, list_text, list_sel_bg, list_sel_text, list_info;
+    uint32_t shift_bg, shift_text, shift_line;
 } th = {
     0x000000, 0x8a8a94, 0xffffff, 0x8a8a94,
     0x000000, 0x8a8a94, 0xffffff, 0x8a8a94, 0xe1e1e4,
@@ -518,6 +571,8 @@ static struct {
     0x000000, 0x18181c, 0xd62828, 0xffffff, 0xe1e1e4, 0x8a8a94,
     0x000000, 0xffffff,
     73, 73, 78,
+    0x000000, 0xe1e1e4, 0xd62828, 0xffffff, 0x8a8a94,
+    0x18181c, 0xffffff, 0xd62828,
 };
 
 static const struct { const char *key; uint32_t *colour; int *percent; } theme_keys[] = {
@@ -534,6 +589,11 @@ static const struct { const char *key; uint32_t *colour; int *percent; } theme_k
     {"POPUP_TITLE", &th.pop_title, NULL},      {"POPUP_TEXT", &th.pop_text, NULL},
     {"POPUP_INFO", &th.pop_info, NULL},
     {"SWITCHOFF_BG", &th.off_bg, NULL},        {"SWITCHOFF_TEXT", &th.off_text, NULL},
+    {"LIST_BG", &th.list_bg, NULL},            {"LIST_TEXT", &th.list_text, NULL},
+    {"LIST_SELECTED_BG", &th.list_sel_bg, NULL}, {"LIST_SELECTED_TEXT", &th.list_sel_text, NULL},
+    {"LIST_INFO", &th.list_info, NULL},
+    {"SHIFT_BAR_BG", &th.shift_bg, NULL},      {"SHIFT_BAR_TEXT", &th.shift_text, NULL},
+    {"SHIFT_BAR_LINE", &th.shift_line, NULL},
 };
 
 static int pct(int p) { return (p < 0 ? 0 : p > 100 ? 100 : p) * 255 / 100; }
@@ -565,6 +625,14 @@ static void read_theme(void) {
         if (*p == '"' || *p == '\'') { char q = *p++; while (*p && *p != q && n < 127) val[n++] = *p++; }
         else while (*p && !isspace((unsigned char)*p) && n < 127) val[n++] = *p++;   /* as the shell: # inside a word is no comment */
         val[n] = 0;
+        if (!strcmp(key, "VIEW")) {
+            int v = parse_view(val);
+            if (v >= 0) view_mode = v; else logf_("sampleboot.conf: VIEW=\"%s\" is not carousel or list, default kept", val);
+        }
+        if (!strcmp(key, "SORT")) {
+            int v = parse_sort(val);
+            if (v >= 0) sort_mode = v; else logf_("sampleboot.conf: SORT=\"%s\" is not az or za, default kept", val);
+        }
         for (unsigned i = 0; i < sizeof theme_keys / sizeof theme_keys[0]; i++) {
             if (strcmp(key, theme_keys[i].key)) continue;
             if (theme_keys[i].colour && parse_colour(val, theme_keys[i].colour))
@@ -621,10 +689,27 @@ static void draw_entry_bg(int i) {
     else draw_template(i);
 }
 
-static void draw_menu(int sel, int countdown) {
+static int shift_held;   /* SHIFT is down: the top bar shows what the buttons above the screen do */
+
+/* The top bar: "SampleBoot" and the countdown, or, while SHIFT is held, the
+ * three buttons above the screen with what each one does. */
+static void draw_top_bar(int countdown) {
     char buf[160];
-    draw_entry_bg(sel);
-    /* top bar: same height as the bottom one, line at its lower edge */
+    if (shift_held) {
+        const char *lab[3] = {
+            "",
+            sort_mode == SORT_AZ ? "Sort Z-A" : "Sort A-Z",
+            view_mode == VIEW_LIST ? "Full screen" : "List view",
+        };
+        fill(0, 0, W, BAR, th.shift_bg, 255);
+        fill(0, BAR - 2, W, 2, th.shift_line, 255);
+        for (int k = 0; k < 3; k++) {
+            int x0 = k * W / 3, x1 = (k + 1) * W / 3;
+            if (k) fill(x0, 8, 1, BAR - 18, th.shift_line, 255);
+            if (lab[k][0]) text_center(&FONT_LABEL, (x0 + x1) / 2, 28, lab[k], x1 - x0 - 8, th.shift_text);
+        }
+        return;
+    }
     fill(0, 0, W, BAR, th.top_bg, pct(th.top_opacity));
     fill(0, BAR - 2, W, 2, th.top_line, 255);
     text(&FONT_NAME, 14, 28, "SampleBoot", th.top_title);
@@ -632,6 +717,45 @@ static void draw_menu(int sel, int countdown) {
         snprintf(buf, sizeof buf, "Auto start in %d s", countdown);
         text(&FONT_LABEL, W - 14 - text_w(&FONT_LABEL, buf), 28, buf, th.top_countdown);
     }
+}
+
+#define LIST_ROW 24
+#define LIST_INFO_H 22
+/* List view: one system per row, the chosen one highlighted. */
+static void draw_list(int sel, int countdown) {
+    char buf[160];
+    for (int k = 0; k < W * H; k++) fb[k] = th.list_bg;
+    int top = BAR, rows = (H - LIST_INFO_H - BAR) / LIST_ROW;
+    int y_pad = (H - LIST_INFO_H - BAR - rows * LIST_ROW) / 2;
+    int first = sel - rows / 2;
+    if (first > n_entries - rows) first = n_entries - rows;
+    if (first < 0) first = 0;
+    for (int r = 0; r < rows && first + r < n_entries; r++) {
+        int i = first + r, y = top + y_pad + r * LIST_ROW;
+        uint32_t c = th.list_text;
+        if (i == sel) { fill(0, y, W, LIST_ROW, th.list_sel_bg, 255); c = th.list_sel_text; }
+        char name[200];
+        fit(&FONT_LABEL, entry_label(i), W - 28 - 10, name, sizeof name);
+        text(&FONT_LABEL, 14, y + 17, name, c);
+    }
+    if (n_entries > rows) {                             /* scroll bar */
+        int track = rows * LIST_ROW, y0 = top + y_pad;
+        int h = track * rows / n_entries; if (h < 8) h = 8;
+        int y = y0 + (track - h) * first / (n_entries - rows);
+        fill(W - 5, y0, 2, track, th.list_info, 90);
+        fill(W - 6, y, 4, h, th.list_info, 255);
+    }
+    fill(0, H - LIST_INFO_H, W, 1, th.bot_line, 255);
+    snprintf(buf, sizeof buf, "%d / %d   \xc2\xb7   turn to browse   \xc2\xb7   push to start", sel + 1, n_entries);
+    text_center(&FONT_SMALL, W / 2, H - 7, buf, W - 16, th.list_info);
+    draw_top_bar(countdown);
+}
+
+static void draw_menu(int sel, int countdown) {
+    char buf[160];
+    if (view_mode == VIEW_LIST) { draw_list(sel, countdown); return; }
+    draw_entry_bg(sel);
+    draw_top_bar(countdown);
     /* bottom bar */
     fill(0, H - BAR, W, BAR, th.bot_bg, pct(th.bot_opacity));
     fill(0, H - BAR, W, 2, th.bot_line, 255);
@@ -1131,6 +1255,7 @@ enum { EV_NONE, EV_NEXT, EV_PREV, EV_GO };
 /* MIDI parser state */
 static int m_status, m_need, m_n, m_sysex;
 static uint8_t m_d[2];
+static int m_button;   /* a button above the screen pressed with SHIFT held: 1 left, 2 middle, 3 right */
 
 /* Returns the number of steps (+ next, - previous) and sets *go. */
 static int midi_feed(uint8_t b, int *go) {
@@ -1154,6 +1279,10 @@ static int midi_feed(uint8_t b, int *go) {
         if (m_d[1] > 0 && m_d[1] < 64) return m_d[1];
         if (m_d[1] >= 64) return m_d[1] - 128;
     } else if (m_status == 0x90 && m_d[0] == 111 && m_d[1] > 0) *go = 1;   /* wheel push */
+    else if ((m_status == 0x90 || m_status == 0x80) && m_d[0] == 49)        /* SHIFT, held */
+        shift_held = m_status == 0x90 && m_d[1] > 0;
+    else if (m_status == 0x90 && m_d[1] > 0 && m_d[0] >= 12 && m_d[0] <= 14 && shift_held)
+        m_button = m_d[0] - 11;                       /* the three buttons above the screen */
     return 0;
 }
 
@@ -1688,7 +1817,9 @@ int main(int argc, char **argv) {
     if (!opt_autorun) usage();
     logf_("SampleBoot %s", VERSION);
     read_theme();
+    read_menu_state();
     scan_entries();
+    logf_("view: %s, sort: %s", view_mode == VIEW_LIST ? "list" : "carousel", sort_mode == SORT_ZA ? "Z-A" : "A-Z");
 
     if (render_dir) {               /* test mode: every screen to PPM files */
         fw_thread(NULL);
@@ -1698,6 +1829,11 @@ int main(int argc, char **argv) {
             draw_starting(i); snprintf(p, sizeof p, "%s/start_%d.ppm", render_dir, i); save_ppm(p);
         }
         draw_confirm(0, CONFIRM_S); snprintf(p, sizeof p, "%s/confirm.ppm", render_dir); save_ppm(p);
+        shift_held = 1; draw_menu(0, opt_timeout); snprintf(p, sizeof p, "%s/shift_carousel.ppm", render_dir); save_ppm(p);
+        shift_held = 0; view_mode = VIEW_LIST;
+        for (int i = 0; i < n_entries; i++) { draw_menu(i, opt_timeout); snprintf(p, sizeof p, "%s/list_%d.ppm", render_dir, i); save_ppm(p); }
+        shift_held = 1; draw_menu(n_entries - 1, opt_timeout); snprintf(p, sizeof p, "%s/shift_list.ppm", render_dir); save_ppm(p);
+        shift_held = 0; view_mode = VIEW_CAROUSEL;
         draw_message("Switching off\xe2\x80\xa6"); snprintf(p, sizeof p, "%s/off.ppm", render_dir); save_ppm(p);
         static const char *styles[] = {"dark", "light"};
         for (int s = 0; s < 2; s++) {
@@ -1734,6 +1870,7 @@ int main(int argc, char **argv) {
     (void)opt_hold_cs;
     double last_input = now_s(), confirm_since = -1, last_pwr = -10;
     int shown_sel = -1, shown_cd = -2, shown_fw = 0, shown_confirm = -1, go = 0, poweroff = 0;
+    int shown_shift = -1, shown_view = -1, shown_sort = -1;
     int browsed = 0, beeped = 0, reported = 0;
     double next_spk_poll = 0;    /* after the first turn the countdown is --timeout-browse */
     while (!go && !poweroff) {
@@ -1757,17 +1894,20 @@ int main(int argc, char **argv) {
             }
             if (cd > 5) beeped = 0;
         }
-        if (sel != shown_sel || cd != shown_cd || fw_done != shown_fw || confirm != shown_confirm) {
+        if (sel != shown_sel || cd != shown_cd || fw_done != shown_fw || confirm != shown_confirm ||
+            shift_held != shown_shift || view_mode != shown_view || sort_mode != shown_sort) {
             if (confirm) draw_confirm(sel, cd); else draw_menu(sel, cd);
             present();
             shown_sel = sel; shown_cd = cd; shown_fw = fw_done; shown_confirm = confirm;
+            shown_shift = shift_held; shown_view = view_mode; shown_sort = sort_mode;
         }
         struct pollfd p[2]; int np = 0;
         if (midi >= 0) { p[np].fd = midi; p[np].events = POLLIN; np++; }
         if (pwr >= 0) { p[np].fd = pwr; p[np].events = POLLIN; np++; }
         int r = poll(p, (nfds_t)np, 100);
         if (r < 0 && errno != EINTR) { usleep(100000); continue; }
-        int steps = 0, push = 0, power = 0;
+        int steps = 0, push = 0, power = 0, was_shift = shift_held;
+        m_button = 0;
         for (int k = 0; k < np; k++) {
             if (!(p[k].revents & (POLLIN | POLLERR | POLLHUP))) continue;
             if (p[k].fd == midi) {
@@ -1792,6 +1932,20 @@ int main(int argc, char **argv) {
             continue;
         }
         if (power) { confirm_since = now_s(); logf_("power button: asking to switch off"); continue; }
+        if (shift_held != was_shift) { last_input = now_s(); browsed = 1; }
+        if (m_button == 3) {                               /* SHIFT + right: carousel or list */
+            view_mode = view_mode == VIEW_LIST ? VIEW_CAROUSEL : VIEW_LIST;
+            logf_("view: %s", view_mode == VIEW_LIST ? "list" : "carousel");
+            write_menu_state(); last_input = now_s(); browsed = 1;
+        } else if (m_button == 2) {                        /* SHIFT + middle: A-Z or Z-A */
+            char id[256];
+            snprintf(id, sizeof id, "%s", entries[sel].id);
+            sort_mode = sort_mode == SORT_ZA ? SORT_AZ : SORT_ZA;
+            sort_entries();
+            for (int i = 0; i < n_entries; i++) if (!strcmp(entries[i].id, id)) sel = i;
+            logf_("sort: %s", sort_mode == SORT_ZA ? "Z-A" : "A-Z");
+            write_menu_state(); last_input = now_s(); browsed = 1;
+        }
         if (push) go = 1;
         if (steps || go) last_input = now_s();
         if (steps) { sel = ((sel + steps) % n_entries + n_entries) % n_entries; browsed = 1; }   /* carousel wraps */

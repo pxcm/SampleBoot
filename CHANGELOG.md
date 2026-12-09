@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0 (in progress)
+
+**Added**
+- **List view.** SHIFT + the right button above the screen switches between
+  the full-screen carousel and a list of the systems. (1.1.0-dev1)
+- **Sort order.** SHIFT + the middle button above the screen sorts the
+  systems A-Z or Z-A; the stock firmware stays first. (1.1.0-dev1)
+- While SHIFT is held, the top bar shows what the buttons above the screen do.
+- `VIEW` and `SORT` in `sampleboot.conf`; the last choice made on the MPC is
+  kept in `autorun/sampleboot/menu.state`. New theme keys `LIST_*` and
+  `SHIFT_BAR_*`. (1.1.0-dev1)
+
 ## 1.0.7
 
 **Added**
