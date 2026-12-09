@@ -46,6 +46,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 #include "font_data.h"
+#include "shift_keys.h"
 
 #define W 320
 #define H 240
@@ -53,7 +54,7 @@
 #define MAX_ENTRIES 64
 #define BAR 46        /* height of the top and bottom bars */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev1"
+#define VERSION "1.1.0-dev2"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_SW 2.0    /* their stroke width, px */
 #define SPLASH_REVEAL 0.8  /* seconds the splash takes to appear, line by line */
@@ -563,7 +564,7 @@ static struct {
     uint32_t off_bg, off_text;
     int top_opacity, bot_opacity, pop_shade_opacity;
     uint32_t list_bg, list_text, list_sel_bg, list_sel_text, list_info;
-    uint32_t shift_bg, shift_text, shift_line;
+    uint32_t shift_bg, shift_text, shift_line, shift_key;
 } th = {
     0x000000, 0x8a8a94, 0xffffff, 0x8a8a94,
     0x000000, 0x8a8a94, 0xffffff, 0x8a8a94, 0xe1e1e4,
@@ -572,7 +573,7 @@ static struct {
     0x000000, 0xffffff,
     73, 73, 78,
     0x000000, 0xe1e1e4, 0xd62828, 0xffffff, 0x8a8a94,
-    0x18181c, 0xffffff, 0xd62828,
+    0x000000, 0xffffff, 0x8a8a94, 0xffffff,
 };
 
 static const struct { const char *key; uint32_t *colour; int *percent; } theme_keys[] = {
@@ -593,7 +594,7 @@ static const struct { const char *key; uint32_t *colour; int *percent; } theme_k
     {"LIST_SELECTED_BG", &th.list_sel_bg, NULL}, {"LIST_SELECTED_TEXT", &th.list_sel_text, NULL},
     {"LIST_INFO", &th.list_info, NULL},
     {"SHIFT_BAR_BG", &th.shift_bg, NULL},      {"SHIFT_BAR_TEXT", &th.shift_text, NULL},
-    {"SHIFT_BAR_LINE", &th.shift_line, NULL},
+    {"SHIFT_BAR_LINE", &th.shift_line, NULL},  {"SHIFT_BAR_KEY", &th.shift_key, NULL},
 };
 
 static int pct(int p) { return (p < 0 ? 0 : p > 100 ? 100 : p) * 255 / 100; }
@@ -701,12 +702,20 @@ static void draw_top_bar(int countdown) {
             sort_mode == SORT_AZ ? "Sort Z-A" : "Sort A-Z",
             view_mode == VIEW_LIST ? "Full screen" : "List view",
         };
+        /* three keys, as the buttons below the screen: 2 px from the edges,
+         * 3 px apart, the middle one 1 px wider */
+        static const int kx[3] = {2, 108, 215}, kw[3] = {103, 104, 103};
         fill(0, 0, W, BAR, th.shift_bg, 255);
         fill(0, BAR - 2, W, 2, th.shift_line, 255);
+        int tr = th.shift_key >> 16 & 255, tg = th.shift_key >> 8 & 255, tb = th.shift_key & 255;
         for (int k = 0; k < 3; k++) {
-            int x0 = k * W / 3, x1 = (k + 1) * W / 3;
-            if (k) fill(x0, 8, 1, BAR - 18, th.shift_line, 255);
-            if (lab[k][0]) text_center(&FONT_LABEL, (x0 + x1) / 2, 28, lab[k], x1 - x0 - 8, th.shift_text);
+            for (int y = 0; y < SKEY_H; y++)
+                for (int i = 0; i < kw[k]; i++) {
+                    int v = i < SKEY_EDGE ? skey_left[y][i]
+                          : i >= kw[k] - SKEY_EDGE ? skey_right[y][i - (kw[k] - SKEY_EDGE)] : skey_mid[y];
+                    fb[(2 + y) * W + kx[k] + i] = rgb(v * tr / 255, v * tg / 255, v * tb / 255);
+                }
+            if (lab[k][0]) text_center(&FONT_LABEL, kx[k] + kw[k] / 2, 27, lab[k], kw[k] - 10, th.shift_text);
         }
         return;
     }
