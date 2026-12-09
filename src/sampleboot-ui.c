@@ -57,9 +57,10 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev4"
+#define VERSION "1.1.0-dev5"
 #define ARROW_H 18      /* height of the browse arrows, px */
-#define ARROW_SW 2.0    /* their stroke width, px */
+#define ARROW_X 12.5    /* centre of the left one from the left edge (the right one mirrors it) */
+#define ARROW_SW 1.2    /* their stroke width, px */
 #define SPLASH_REVEAL 0.8  /* seconds the splash takes to appear, line by line */
 
 /* ------------------------------------------------------------------ options */
@@ -753,6 +754,14 @@ static void draw_top_bar(int countdown) {
 }
 
 #define LIST_ROW 25   /* 6 rows between the bars */
+
+/* The browse arrows, 8 px from the edges, centred in the bottom bar. */
+static void draw_arrows(void) {
+    if (n_entries < 2) return;
+    double cy = (BAR_BOT_Y + H) / 2.0;   /* the tip on row 217, the middle of rows 196-239 */
+    chevron(ARROW_X, cy, ARROW_H, ARROW_SW, -1, th.bot_arrows);
+    chevron(W - ARROW_X, cy, ARROW_H, ARROW_SW, +1, th.bot_arrows);
+}
 /* List view: one system per row, the chosen one highlighted. */
 static void draw_list(int sel, int countdown) {
     char buf[160];
@@ -780,7 +789,8 @@ static void draw_list(int sel, int countdown) {
     fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, 255);  /* bottom bar, for the knobs later */
     fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
     snprintf(buf, sizeof buf, "%d / %d   \xc2\xb7   turn to browse   \xc2\xb7   push to start", sel + 1, n_entries);
-    text_center(&FONT_SMALL, W / 2, H - 16, buf, W - 16, th.bot_info);
+    text_center(&FONT_SMALL, W / 2, H - 16, buf, W - 60, th.bot_info);
+    draw_arrows();
     draw_top_bar(countdown);
 }
 
@@ -795,10 +805,7 @@ static void draw_menu(int sel, int countdown) {
     text_center(&FONT_NAME, W / 2, H - 25, entry_label(sel), W - 64, th.bot_name);
     snprintf(buf, sizeof buf, "%d / %d   \xc2\xb7   turn to browse   \xc2\xb7   push to start", sel + 1, n_entries);
     text_center(&FONT_SMALL, W / 2, H - 8, buf, W - 16, th.bot_info);
-    if (n_entries > 1) {
-        chevron(14.5, H - 29.5, ARROW_H, ARROW_SW, -1, th.bot_arrows);
-        chevron(W - 13.5, H - 29.5, ARROW_H, ARROW_SW, +1, th.bot_arrows);
-    }
+    draw_arrows();
 }
 
 /* Switch-off question, over the dimmed menu. */

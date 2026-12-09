@@ -5,6 +5,8 @@
 **Changed**
 - The lines under the top bar and over the bottom bar are 1 px and dark grey
   (`#212123`). (1.1.0-dev4)
+- The browse arrows are thinner (1.2 px), centred in the bottom bar and
+  shown in the list view too. (1.1.0-dev5)
 
 **Added**
 - **List view.** SHIFT + the right button above the screen switches between
