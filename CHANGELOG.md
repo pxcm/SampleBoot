@@ -41,6 +41,14 @@
   goes back to the menu and saves into `sampleboot.conf`, changing only the
   values, comments kept. No countdown while they are open. (1.1.0-dev12;
   "Options" in the same type as the SHIFT keys since dev13)
+- **Themes.** In the options, the middle button above the screen switches to
+  the themes (the dashes under the page name show which page is open). The
+  wheel tries each theme on the menu at once, a push writes its colours into
+  `sampleboot.conf`; leaving without a push keeps the colours as they were.
+  Themes are `.conf` files in `sampleboot/themes/`; six come with SampleBoot
+  (the theme editor's presets, completed for the list, the SHIFT keys and the
+  keypad). Colours of one's own that match no theme are first saved there as
+  `My colours.conf`, so choosing a theme never loses them. (1.1.0-dev14)
 - While SHIFT is held, the top bar shows what the buttons above the screen do,
   as three keys (1.1.0-dev2, from a mockup by the author).
 - `VIEW` and `SORT` in `sampleboot.conf`; the last choice made on the MPC is

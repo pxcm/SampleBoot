@@ -55,6 +55,7 @@ def main():
     for f in ("sampleboot.sh", "sampleboot.conf", "firmware.txt", "splash-dark.png", "splash-light.png"):
         shutil.copyfile(ROOT / "card" / f, ar / "sampleboot" / f)
     shutil.copyfile(ROOT / "card" / "sampleboot.conf", ar / "sampleboot" / "sampleboot.original.conf")
+    shutil.copytree(ROOT / "card" / "themes", ar / "sampleboot" / "themes")
     shutil.copyfile(ROOT / "tools" / "theme-editor.html", out / "tools" / "theme-editor.html") if (ROOT / "tools" / "theme-editor.html").exists() else None
     shutil.copyfile(ROOT / "card" / "mods-README.txt", ar / "mods" / "README.txt")
     shutil.copytree(ROOT / "card" / "_template", ar / "mods" / "_template")

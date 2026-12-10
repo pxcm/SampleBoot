@@ -57,7 +57,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev13"
+#define VERSION "1.1.0-dev14"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -674,9 +674,9 @@ static int parse_colour(const char *s, uint32_t *out) {
 
 /* Reads the theme keys from sampleboot.conf (shell syntax: KEY="value" # comment).
  * Unknown keys belong to the start-up script; bad values keep the default. */
-static void read_theme(void) {
-    char path[1100], line[512];
-    snprintf(path, sizeof path, "%s/sampleboot/sampleboot.conf", opt_autorun);
+static void read_theme_file(const char *path, int colours_only) {
+    char line[512];
+    const char *name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
     FILE *f = fopen(path, "r");
     if (!f) return;
     while (fgets(line, sizeof line, f)) {
@@ -691,6 +691,7 @@ static void read_theme(void) {
         if (*p == '"' || *p == '\'') { char q = *p++; while (*p && *p != q && n < 127) val[n++] = *p++; }
         else while (*p && !isspace((unsigned char)*p) && n < 127) val[n++] = *p++;   /* as the shell: # inside a word is no comment */
         val[n] = 0;
+        if (colours_only) goto colours;
         if (!strcmp(key, "VIEW")) {
             int v = parse_view(val);
             if (v >= 0) view_mode = v; else logf_("sampleboot.conf: VIEW=\"%s\" is not carousel or list, default kept", val);
@@ -699,18 +700,24 @@ static void read_theme(void) {
             int v = parse_sort(val);
             if (v >= 0) sort_mode = v; else logf_("sampleboot.conf: SORT=\"%s\" is not az or za, default kept", val);
         }
+    colours:
         for (unsigned i = 0; i < sizeof theme_keys / sizeof theme_keys[0]; i++) {
             if (strcmp(key, theme_keys[i].key)) continue;
             if (theme_keys[i].colour && parse_colour(val, theme_keys[i].colour))
-                logf_("sampleboot.conf: %s=\"%s\" is not a #RRGGBB colour, default kept", key, val);
+                logf_("%s: %s=\"%s\" is not a #RRGGBB colour, default kept", name, key, val);
             if (theme_keys[i].percent) {
                 char *end; long v = strtol(val, &end, 10);
                 if (*val && !*end && v >= 0 && v <= 100) *theme_keys[i].percent = (int)v;
-                else logf_("sampleboot.conf: %s=%s is not 0-100, default kept", key, val);
+                else logf_("%s: %s=%s is not 0-100, default kept", name, key, val);
             }
         }
     }
     fclose(f);
+}
+static void read_theme(void) {
+    char path[1100];
+    snprintf(path, sizeof path, "%s/sampleboot/sampleboot.conf", opt_autorun);
+    read_theme_file(path, 0);
 }
 
 static void draw_template(int i) {
@@ -1182,18 +1189,21 @@ static void read_options(void) {
 /* Sets KEY's value in sampleboot.conf: the rest of the line (spacing and
  * comment) stays, and so do the quotes if it had them. A missing key is added
  * at the end. Written to a new file, then renamed over the old one. */
-static int conf_set(const char *key, const char *val) {
+static int conf_set_many(const char *const *keys, const char *const *vals, int nk) {
     char path[1100], tmp[1110], line[1024];
-    size_t kl = strlen(key);
+    unsigned long long done = 0;          /* one bit per key written */
     snprintf(path, sizeof path, "%s/sampleboot/sampleboot.conf", opt_autorun);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *in = fopen(path, "r"), *out = fopen(tmp, "w");
     if (!out) { if (in) fclose(in); return -1; }
-    int done = 0;
     while (in && fgets(line, sizeof line, in)) {
         char *p = line;
         while (*p == ' ' || *p == '\t') p++;
-        if (done || strncmp(p, key, kl) || p[kl] != '=') { fputs(line, out); continue; }
+        int j = 0;
+        size_t kl = 0;
+        for (; j < nk; j++) { kl = strlen(keys[j]); if (!(done >> j & 1) && !strncmp(p, keys[j], kl) && p[kl] == '=') break; }
+        if (j == nk) { fputs(line, out); continue; }
+        const char *val = vals[j];
         char *v = p + kl + 1, *e = v;
         char q = (*v == '"' || *v == '\'') ? *v : 0;
         if (q) { e = strchr(v + 1, q); e = e ? e + 1 : v + strlen(v); }
@@ -1211,21 +1221,170 @@ static int conf_set(const char *key, const char *val) {
             snprintf(nl + o, sizeof nl - (size_t)o, "%*s%s", np, "", e + pad);
         } else snprintf(nl + o, sizeof nl - (size_t)o, "%s", e);
         fputs(nl, out);
-        done = 1;
+        done |= 1ULL << j;
     }
-    if (!done) fprintf(out, "%s=\"%s\"\n", key, val);
+    for (int j = 0; j < nk; j++)
+        if (!(done >> j & 1)) fprintf(out, "%s=\"%s\"\n", keys[j], vals[j]);
     if (in) fclose(in);
     if (fflush(out) || fsync(fileno(out)) || fclose(out)) { unlink(tmp); return -1; }
     return rename(tmp, path);
 }
+static int conf_set(const char *key, const char *val) { return conf_set_many(&key, &val, 1); }
 
 static const char *op_help[OP_N] = {
     "One system per screen, or a list", "The stock firmware stays first", "Before the system shown starts",
     "The same, once you have browsed", "In the last 5 seconds of the countdown", "From the next start",
     "From the next start", "Then the stock firmware starts", "Kept in boot-history.log",
 };
+
+/* ---- themes: sampleboot/themes/<name>.conf, chosen in the options ----
+ * The middle button above the screen switches the options to the themes.
+ * Turning shows each theme at once; a push writes its colours into
+ * sampleboot.conf. Leaving without a push keeps the colours as they were.
+ * Colours of one's own that match no theme are first saved as a theme
+ * ("My colours"), so choosing a theme never loses them. */
+#define MAX_THEMES 32
+static __typeof__(th) th_default, th_saved;     /* the built-in colours; those of sampleboot.conf */
+static char theme_name[MAX_THEMES][64];
+static int n_themes, theme_row, theme_inuse = -1, theme_custom;
+static int op_page;                             /* 0 the options, 1 the themes */
+#define OP_PAGES 2
+
+static int cmp_name(const void *a, const void *b) { return strcasecmp((const char *)a, (const char *)b); }
+static void theme_apply(int i) {
+    char path[1200];
+    th = th_default;
+    snprintf(path, sizeof path, "%s/sampleboot/themes/%s.conf", opt_autorun, theme_name[i]);
+    read_theme_file(path, 1);
+}
+static void load_themes(void) {
+    char dir[1100];
+    snprintf(dir, sizeof dir, "%s/sampleboot/themes", opt_autorun);
+    n_themes = 0; theme_inuse = -1;
+    DIR *d = opendir(dir);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) && n_themes < MAX_THEMES) {
+            size_t l = strlen(e->d_name);
+            if (e->d_name[0] == '.' || l < 6 || l - 5 >= sizeof theme_name[0] || strcasecmp(e->d_name + l - 5, ".conf")) continue;
+            snprintf(theme_name[n_themes++], sizeof theme_name[0], "%.*s", (int)(l - 5), e->d_name);
+        }
+        closedir(d);
+    }
+    qsort(theme_name, (size_t)n_themes, sizeof theme_name[0], cmp_name);
+    __typeof__(th) keep = th;
+    for (int i = 0; i < n_themes && theme_inuse < 0; i++) {
+        theme_apply(i);
+        if (!memcmp(&th, &th_saved, sizeof th)) theme_inuse = i;
+    }
+    th = keep;
+    theme_custom = theme_inuse < 0;
+}
+static int theme_rows(void) { return n_themes + theme_custom; }
+static int theme_of_row(int r) { return r - theme_custom; }      /* -1: the colours of one's own */
+static void theme_preview(int r) {
+    int i = theme_of_row(r);
+    if (i < 0) th = th_saved; else theme_apply(i);
+    op_ver++;
+}
+/* Writes the colours shown now, every theme key, into a file. */
+static int theme_write(const char *dir_file, int whole_conf) {
+    static char vals[64][16];
+    const char *keys[64], *vp[64];
+    int n = 0;
+    for (unsigned i = 0; i < sizeof theme_keys / sizeof theme_keys[0] && n < 64; i++, n++) {
+        keys[n] = theme_keys[i].key;
+        if (theme_keys[i].colour) snprintf(vals[n], sizeof vals[n], "#%06X", (unsigned)*theme_keys[i].colour);
+        else snprintf(vals[n], sizeof vals[n], "%d", *theme_keys[i].percent);
+        vp[n] = vals[n];
+    }
+    if (whole_conf) return conf_set_many(keys, vp, n);
+    FILE *f = fopen(dir_file, "w");
+    if (!f) return -1;
+    fprintf(f, "# SampleBoot theme: the colours of sampleboot.conf, saved before another theme was chosen.\n\n");
+    for (int i = 0; i < n; i++) fprintf(f, vals[i][0] == '#' ? "%s=\"%s\"\n" : "%s=%s\n", keys[i], vals[i]);
+    return fclose(f);
+}
+/* A push on a theme: its colours into sampleboot.conf. */
+static void theme_use(int r) {
+    int i = theme_of_row(r);
+    if (i < 0 || i == theme_inuse) return;
+    char chosen[64];
+    snprintf(chosen, sizeof chosen, "%s", theme_name[i]);
+    if (theme_custom) {                         /* keep one's own colours as a theme first */
+        char path[1200], dir[1100];
+        snprintf(dir, sizeof dir, "%s/sampleboot/themes", opt_autorun);
+        mkdir(dir, 0755);
+        __typeof__(th) shown = th;
+        th = th_saved;
+        for (int k = 1; k < 100; k++) {
+            if (k == 1) snprintf(path, sizeof path, "%s/My colours.conf", dir);
+            else snprintf(path, sizeof path, "%s/My colours %d.conf", dir, k);
+            if (is_file(path, NULL)) continue;
+            if (theme_write(path, 0)) logf_("could not save the colours of sampleboot.conf as a theme (%s)", strerror(errno));
+            else logf_("colours of sampleboot.conf saved as the theme %s", strrchr(path, '/') + 1);
+            break;
+        }
+        th = shown;
+    }
+    if (theme_write(NULL, 1)) { logf_("could not write the theme into sampleboot.conf (%s)", strerror(errno)); th = th_saved; return; }
+    sync();
+    logf_("theme: %s", chosen);
+    th_saved = th;
+    load_themes();
+    for (int k = 0; k < theme_rows(); k++)
+        if (theme_of_row(k) >= 0 && !strcmp(theme_name[theme_of_row(k)], chosen)) theme_row = k;
+    op_ver++;
+}
+
+static void draw_themes(void) {
+    int rows = (BAR_BOT_Y - BAR_TOP_H) / LIST_ROW, y_pad = (BAR_BOT_Y - BAR_TOP_H - rows * LIST_ROW) / 2, nr = theme_rows();
+    for (int k = BAR_TOP_H * W; k < BAR_BOT_Y * W; k++) fb[k] = th.list_bg;
+    int first = theme_row - rows / 2;
+    if (first > nr - rows) first = nr - rows;
+    if (first < 0) first = 0;
+    for (int r = 0; r < rows && first + r < nr; r++) {
+        int i = first + r, t = theme_of_row(i), y = BAR_TOP_H + y_pad + r * LIST_ROW;
+        uint32_t c = th.list_text;
+        if (i == theme_row) { fill(0, y, W, LIST_ROW, th.list_sel_bg, 255); c = th.list_sel_text; }
+        const char *tag = (t < 0 || t == theme_inuse) ? "In use" : "";
+        int tw = tag[0] ? text_w(&FONT_SMALL, tag) : 0;
+        if (tag[0]) text(&FONT_SMALL, W - 18 - tw, y + 17, tag, i == theme_row ? c : th.list_info);
+        char nm[96];
+        fit(&FONT_LABEL, t < 0 ? "Your colours" : theme_name[t], W - 14 - 26 - tw - 10, nm, sizeof nm);
+        text(&FONT_LABEL, 14, y + 18, nm, c);
+    }
+    if (!nr) text_center(&FONT_LABEL, W / 2, (BAR_TOP_H + BAR_BOT_Y) / 2 + 5, "No themes in sampleboot/themes", W - 20, th.list_info);
+    if (nr > rows) {
+        int track = rows * LIST_ROW, y0 = BAR_TOP_H + y_pad;
+        int h = track * rows / nr, y = y0 + (track - h) * first / (nr - rows);
+        fill(W - 5, y0, 2, track, th.list_info, 90);
+        fill(W - 6, y, 4, h, th.list_info, 255);
+    }
+    fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, 255);
+    fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
+    int t = nr ? theme_of_row(theme_row) : -2;
+    text_center(&FONT_LABEL, W / 2, H - 25, t == -1 ? "The colours of sampleboot.conf" : t == theme_inuse ? "The theme in use"
+                                            : t >= 0 ? "Push to use this theme" : "", W - 20, th.bot_name);
+    text_center(&FONT_SMALL, W / 2, H - 8, "turn to try   \xc2\xb7   push to use", W - 16, th.bot_info);
+}
+
+/* The top bar of the options: Back, the page's name with a dash for each
+ * page under it (the middle button switches), and the version. */
+static void draw_options_bar(void) {
+    char buf[64];
+    draw_bar_keys(1);
+    text_center(&FONT_LABEL, kx[0] + kw[0] / 2, 27, "Back", kw[0] - 10, th.shift_text);
+    int cx = kx[1] + kw[1] / 2;
+    text_center(&FONT_LABEL, cx, 27, op_page ? "Themes" : "Options", kw[1] - 10, th.shift_text);
+    for (int k = 0, x0 = cx - (OP_PAGES * 7 - 2) / 2; k < OP_PAGES; k++)
+        fill(x0 + k * 7, 34, 5, 2, k == op_page ? th.shift_text : th.shift_key, 255);
+    snprintf(buf, sizeof buf, "v%s", VERSION);
+    text(&FONT_SMALL, W - 12 - text_w(&FONT_SMALL, buf), 27, buf, th.top_countdown);
+}
 static void draw_options(void) {
     char buf[96];
+    if (op_page) { draw_themes(); draw_options_bar(); return; }
     for (int k = BAR_TOP_H * W; k < BAR_BOT_Y * W; k++) fb[k] = th.list_bg;
     int rows = (BAR_BOT_Y - BAR_TOP_H) / LIST_ROW, y_pad = (BAR_BOT_Y - BAR_TOP_H - rows * LIST_ROW) / 2;
     int first = op_sel - rows / 2;
@@ -1259,11 +1418,7 @@ static void draw_options(void) {
     text_center(&FONT_LABEL, W / 2, H - 25, op_help[op_sel], W - 20, th.bot_name);
     text_center(&FONT_SMALL, W / 2, H - 8, op_edit ? "turn to change   \xc2\xb7   push to keep"
                                                    : "turn to choose   \xc2\xb7   push to change", W - 16, th.bot_info);
-    draw_bar_keys(1);
-    text_center(&FONT_LABEL, kx[0] + kw[0] / 2, 27, "Back", kw[0] - 10, th.shift_text);
-    text_center(&FONT_LABEL, kx[1] + kw[1] / 2, 27, "Options", kw[1] - 10, th.shift_text);
-    snprintf(buf, sizeof buf, "v%s", VERSION);
-    text(&FONT_SMALL, W - 12 - text_w(&FONT_SMALL, buf), 27, buf, th.top_countdown);
+    draw_options_bar();
 }
 
 /* Back to the menu: what changed goes into sampleboot.conf (view and sort
@@ -2261,8 +2416,8 @@ static void audio_start(void) {
         if (spk_numid >= 0) { speaker_apply(0, "held while the codec powers up"); spk_held = 1; spk_until = now_s() + 10; }
     }
     if ((pcm_fd = audio_open()) < 0) { spk_held = 0; speaker_restore(); return; }
-    pthread_t th;
-    if (pthread_create(&th, NULL, audio_thread, NULL) == 0) pthread_detach(th);
+    pthread_t fwt;
+    if (pthread_create(&fwt, NULL, audio_thread, NULL) == 0) pthread_detach(fwt);
     else { close(pcm_fd); pcm_fd = -1; spk_held = 0; speaker_restore(); return; }
     usleep(60000);                                   /* the stream starts after 2 periods */
     if (spk_held) spk_until = now_s() + 1.1;         /* outputs settle, the board mute opens */
@@ -2381,7 +2536,9 @@ int main(int argc, char **argv) {
     if (vol_mode == 2) return volume_restore(0);
     if (!opt_autorun) usage();
     logf_("SampleBoot %s", VERSION);
+    th_default = th;
     read_theme();
+    th_saved = th;
     read_menu_state();
     scan_entries();
     memcpy(pool, entries, sizeof(entry_t) * (size_t)n_entries);
@@ -2428,7 +2585,15 @@ int main(int argc, char **argv) {
         op_open = 1; op_sel = 0; draw_menu(0, -1); snprintf(p, sizeof p, "%s/options.ppm", render_dir); save_ppm(p);
         op_sel = OP_BEEP; op_edit = 1; draw_menu(0, -1); snprintf(p, sizeof p, "%s/options_edit.ppm", render_dir); save_ppm(p);
         op_sel = OP_HISTORY; op_edit = 0; draw_menu(0, -1); snprintf(p, sizeof p, "%s/options_end.ppm", render_dir); save_ppm(p);
-        op_open = 0;
+        op_page = 1; load_themes(); theme_row = theme_inuse >= 0 ? theme_inuse + theme_custom : 0;
+        draw_menu(0, -1); snprintf(p, sizeof p, "%s/themes.ppm", render_dir); save_ppm(p);
+        for (int r = 0; r < theme_rows(); r++) {
+            theme_row = r; theme_preview(r); draw_menu(0, -1); snprintf(p, sizeof p, "%s/themes_%d.ppm", render_dir, r); save_ppm(p);
+            op_open = 0; draw_menu(3, -1); snprintf(p, sizeof p, "%s/themes_%d_menu.ppm", render_dir, r); save_ppm(p);
+            view_mode = VIEW_LIST; draw_menu(3, -1); snprintf(p, sizeof p, "%s/themes_%d_list.ppm", render_dir, r); save_ppm(p);
+            view_mode = VIEW_CAROUSEL; op_open = 1;
+        }
+        th = th_saved; op_page = 0; op_open = 0;
         draw_message("Switching off\xe2\x80\xa6"); snprintf(p, sizeof p, "%s/off.ppm", render_dir); save_ppm(p);
         static const char *styles[] = {"dark", "light"};
         for (int s = 0; s < 2; s++) {
@@ -2444,8 +2609,8 @@ int main(int argc, char **argv) {
 
     if (n_entries == 1) { puts("stock"); return 0; }
 
-    pthread_t th;
-    if (pthread_create(&th, NULL, fw_thread, NULL) == 0) pthread_detach(th);
+    pthread_t fwt;
+    if (pthread_create(&fwt, NULL, fw_thread, NULL) == 0) pthread_detach(fwt);
     else fw_done = 1;
 
     int sel = 0;
@@ -2539,9 +2704,25 @@ int main(int argc, char **argv) {
         if (power) { confirm_since = now_s(); logf_("power button: asking to switch off"); continue; }
         if (shift_held != was_shift) { last_input = now_s(); browsed = 1; }
         if (m_opts && !op_open && !kp_open) {             /* SHIFT + push: the options */
-            op_open = 1; op_sel = 0; op_edit = 0; op_changed = 0; op_ver++;
+            op_open = 1; op_sel = 0; op_edit = 0; op_changed = 0; op_page = 0; op_ver++;
             logf_("options open");
             m_opts = 0;
+        }
+        if (op_open && m_plain == 2) {                    /* the middle button: the next page */
+            if (op_page == 1) th = th_saved;               /* a theme tried, not chosen */
+            op_page = (op_page + 1) % OP_PAGES; op_edit = 0; op_ver++;
+            if (op_page == 1) {
+                load_themes();
+                theme_row = theme_inuse >= 0 ? theme_inuse + theme_custom : 0;
+            }
+        } else if (op_open && op_page == 1) {             /* the themes */
+            if (steps && theme_rows()) {
+                int r = theme_row + steps;
+                r = r < 0 ? 0 : r >= theme_rows() ? theme_rows() - 1 : r;
+                if (r != theme_row) { theme_row = r; theme_preview(r); }
+            }
+            if (push && theme_rows()) theme_use(theme_row);
+            steps = 0; push = 0;
         }
         if (op_open) {
             if (push) { op_edit = !op_edit; op_ver++; }
@@ -2554,8 +2735,9 @@ int main(int argc, char **argv) {
             if (m_plain == 1 || m_opts) {                  /* Back, or SHIFT + push again */
                 char id[256];
                 snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
+                if (op_page == 1) th = th_saved;           /* a theme tried, not chosen */
                 op_save();
-                op_open = 0; op_edit = 0; op_ver++;
+                op_open = 0; op_edit = 0; op_page = 0; op_ver++;
                 sel = rebuild_view(id);
                 logf_("options closed");
                 if (opt_timeout_browse < opt_timeout) opt_timeout_browse = opt_timeout;
