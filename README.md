@@ -89,7 +89,7 @@ starts from `autorun` should work. These are the ones known to work so far.
 | System | Firmware 1.3.0.12 | Firmware 1.4.0.8 | Checked by | Notes | From |
 |---|---|---|---|---|---|
 | Stock firmware | ✓ | ✓ | Tested; 1.4: user report | On 1.4, checked in the [Virtual MPC Sample](https://github.com/orrpunk-art/virtual-mpc-sample) emulator and on a real MPC | Akai Professional |
-| SampQOL OS | 0.1.4.7 – 0.5.2 | – | Tested | 0.5.0: copy its release folder as it is (SampleBoot 1.0.6 or later). 16 USB outputs: SampleBoot 1.0.1 or later | [beatops.io/sampqol](https://beatops.io/sampqol) |
+| SampQOL OS | 0.1.4.7 – 0.5.2 | 0.5.0 – 0.5.2 | Tested | 0.5.0: copy its release folder as it is (SampleBoot 1.0.6 or later). 16 USB outputs: SampleBoot 1.0.1 or later | [beatops.io/sampqol](https://beatops.io/sampqol) |
 | Melodee | 0.1.0 – 0.13.1 | 0.10.4 | Tested; 1.4: user report | Update it by replacing its folder | [keremimo/melodee-sample](https://github.com/keremimo/melodee-sample) |
 | MPC Simple | 1.0 Beta 1 – Beta 16 | – | Tested | | [mpcsimple.com](https://mpcsimple.com/) |
 | MPCTRACKER | 0.1.0 – 0.1.1 | – | Tested | 0.1.0 needs an empty `sampleboot.inplace` file in its folder (SampleBoot 1.0.2 or later); 0.1.1 doesn't | [jeffwebb-to/mpc-sample-tracker](https://github.com/jeffwebb-to/mpc-sample-tracker) |
@@ -195,8 +195,8 @@ itself. It starts only an `autorun.sh` at the top of the card, and only with
    **No**. SampleBoot doesn't start twice anyway.
 
 The menu appears about half a minute later than on 1.3, because the stock app
-starts first and asks. Systems that change the stock app of 1.3.0.12 (SampQOL,
-Am MOD) don't run on 1.4: see [Works with](#works-with). If the card has an
+starts first and asks. Not every system runs on 1.4 yet (SampQOL does from
+0.5.0, Am MOD doesn't): see [Works with](#works-with). If the card has an
 `autorun.sh` at the top from another launcher, replace it with SampleBoot's.
 
 SampleBoot 1.0.5 was tested on a real MPC Sample with 1.4.0.8 (many thanks to
