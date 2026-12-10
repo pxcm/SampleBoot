@@ -57,7 +57,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev10"
+#define VERSION "1.1.0-dev11"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -328,18 +328,45 @@ static int cmp_entry(const void *a, const void *b) {
 
 /* Sorts the systems after the stock entry, which always stays first. */
 static void sort_entries(void) {
-    if (n_entries > 2) qsort(&entries[1], n_entries - 1, sizeof(entry_t), cmp_entry);
+    int f = n_entries && !strcmp(entries[0].id, "stock");    /* the stock firmware, when shown, stays first */
+    if (n_entries - f > 1) qsort(&entries[f], (size_t)(n_entries - f), sizeof(entry_t), cmp_entry);
+}
+
+/* The name filter: letters typed with the pads. Upper and lower case are the
+ * same, and so are a space, '-' and '_' (folder names often use them in place
+ * of spaces). */
+static char name_filter[48];
+static void stock_label(char *out, size_t n);
+static int norm_ch(int c) {
+    c = tolower(c);
+    return c == '-' || c == '_' ? ' ' : c;
+}
+static int name_has(const char *name, const char *f) {
+    if (!*f) return 1;
+    for (; *name; name++) {
+        int k = 0;
+        while (f[k] && name[k] && norm_ch((unsigned char)name[k]) == norm_ch((unsigned char)f[k])) k++;
+        if (!f[k]) return 1;
+    }
+    return 0;
+}
+static int pool_matches(int j, const char *f) {
+    if (!*f) return 1;
+    if (!strcmp(pool[j].id, "stock")) { char b[160]; stock_label(b, sizeof b); return name_has(b, f); }
+    return name_has(pool[j].label, f) || name_has(pool[j].id, f);
 }
 
 /* Shows the stock firmware and all the systems, or only the favourites,
- * sorted; returns the position of the entry keep_id, or 0. */
+ * sorted, and only those whose name has the filter's letters (with a filter,
+ * the stock firmware too); returns the position of the entry keep_id, or 0.
+ * With a filter nothing may match: then n_entries is 0. */
 static int rebuild_view(const char *keep_id) {
     for (int i = 0; i < n_entries; i++)            /* keep images already loaded */
         for (int j = 0; j < n_pool; j++)
             if (!strcmp(entries[i].id, pool[j].id)) { pool[j].pix = entries[i].pix; pool[j].loaded = entries[i].loaded; }
     n_entries = 0;
     for (int j = 0; j < n_pool; j++)
-        if (j == 0 || !fav_only || pool[j].fav) entries[n_entries++] = pool[j];
+        if ((j == 0 || !fav_only || pool[j].fav) && pool_matches(j, name_filter)) entries[n_entries++] = pool[j];
     sort_entries();
     for (int i = 0; i < n_entries; i++) if (!strcmp(entries[i].id, keep_id)) return i;
     return 0;
@@ -595,6 +622,7 @@ static struct {
     uint32_t list_bg, list_text, list_sel_bg, list_sel_text, list_info;
     uint32_t shift_bg, shift_text, shift_line, shift_key;
     uint32_t fav_star;
+    uint32_t kp_bg, kp_key, kp_text, kp_action, kp_hit, kp_hit_text, kp_field_bg, kp_field_text;
 } th = {
     0x000000, 0x212123, 0xffffff, 0x8a8a94,
     0x000000, 0x212123, 0xffffff, 0x8a8a94, 0xe1e1e4,
@@ -605,6 +633,7 @@ static struct {
     0x000000, 0xe1e1e4, 0xd62828, 0xffffff, 0x8a8a94,
     0x000000, 0xffffff, 0x212123, 0x212121,
     0xffc21a,
+    0x000000, 0x212121, 0xffffff, 0x8a8a94, 0xffc21a, 0x000000, 0x111114, 0xffffff,
 };
 
 static const struct { const char *key; uint32_t *colour; int *percent; } theme_keys[] = {
@@ -627,6 +656,10 @@ static const struct { const char *key; uint32_t *colour; int *percent; } theme_k
     {"SHIFT_BAR_BG", &th.shift_bg, NULL},      {"SHIFT_BAR_TEXT", &th.shift_text, NULL},
     {"SHIFT_BAR_LINE", &th.shift_line, NULL},  {"SHIFT_BAR_KEY", &th.shift_key, NULL},
     {"FAVOURITE_STAR", &th.fav_star, NULL},
+    {"KEYPAD_BG", &th.kp_bg, NULL},            {"KEYPAD_KEY", &th.kp_key, NULL},
+    {"KEYPAD_TEXT", &th.kp_text, NULL},        {"KEYPAD_ACTION", &th.kp_action, NULL},
+    {"KEYPAD_PRESSED", &th.kp_hit, NULL},      {"KEYPAD_PRESSED_TEXT", &th.kp_hit_text, NULL},
+    {"KEYPAD_FIELD_BG", &th.kp_field_bg, NULL}, {"KEYPAD_FIELD_TEXT", &th.kp_field_text, NULL},
 };
 
 static int pct(int p) { return (p < 0 ? 0 : p > 100 ? 100 : p) * 255 / 100; }
@@ -772,8 +805,34 @@ static void load_shift_png(void) {
     logf_("shift-keys.png: used for the keys of the SHIFT bar");
 }
 
-/* The top bar: "SampleBoot" and the countdown, or, while SHIFT is held, the
- * three buttons above the screen with what each one does. */
+/* The top bar as the three buttons above the screen: the keys in mask
+ * (1 left, 2 middle, 4 right), as the buttons below the screen. */
+static const int kx[3] = {2, 108, 215}, kw[3] = {103, 104, 103};   /* 2 px from the edges, 3 px apart */
+static void draw_bar_keys(int mask) {
+    fill(0, 0, W, BAR_TOP_H, th.shift_bg, 255);
+    fill(0, BAR_TOP_H - 1, W, 1, th.shift_line, 255);
+    for (int k = 0; k < 3; k++) {
+        if (!(mask >> k & 1)) continue;
+        fill(kx[k], 2, kw[k], SKEY_H, th.shift_key, 255);      /* the key's colour */
+        if (shift_png) {                                     /* shift-keys.png: its own light and shadow */
+            for (int y = 0; y < BAR_TOP_H - 1; y++)
+                for (int x = kx[k] - 2; x < kx[k] + kw[k] + 2 && x < W; x++) {
+                    const uint8_t *q = shift_png + 4 * (y * W + x);
+                    if (q[3]) blend_px(x, y, rgb(q[0], q[1], q[2]), q[3]);
+                }
+            continue;
+        }
+        for (int y = 0; y < SKEY_H; y++)                     /* its light and shadow */
+            for (int i = 0; i < kw[k]; i++) {
+                skey_px q = i < SKEY_EDGE ? skey_left[y][i]
+                          : i >= kw[k] - SKEY_EDGE ? skey_right[y][i - (kw[k] - SKEY_EDGE)] : skey_mid[y];
+                if (q.a) blend_px(kx[k] + i, 2 + y, rgb(q.v, q.v, q.v), q.a);
+            }
+    }
+}
+
+/* The top bar: "SampleBoot" (or the name filter) and the countdown, or, while
+ * SHIFT is held, the three buttons above the screen with what each one does. */
 static void draw_top_bar(int countdown) {
     char buf[160];
     if (shift_held) {
@@ -782,27 +841,7 @@ static void draw_top_bar(int countdown) {
             fav_only ? "Show all" : "Favourites",
             view_mode == VIEW_LIST ? "Full screen" : "List view",
         };
-        /* three keys, as the buttons below the screen: 2 px from the edges,
-         * 3 px apart, the middle one 1 px wider */
-        static const int kx[3] = {2, 108, 215}, kw[3] = {103, 104, 103};
-        fill(0, 0, W, BAR_TOP_H, th.shift_bg, 255);
-        fill(0, BAR_TOP_H - 1, W, 1, th.shift_line, 255);
-        for (int k = 0; k < 3; k++) {
-            fill(kx[k], 2, kw[k], SKEY_H, th.shift_key, 255);      /* the key's colour */
-            if (shift_png) continue;
-            for (int y = 0; y < SKEY_H; y++)                     /* its light and shadow */
-                for (int i = 0; i < kw[k]; i++) {
-                    skey_px q = i < SKEY_EDGE ? skey_left[y][i]
-                              : i >= kw[k] - SKEY_EDGE ? skey_right[y][i - (kw[k] - SKEY_EDGE)] : skey_mid[y];
-                    if (q.a) blend_px(kx[k] + i, 2 + y, rgb(q.v, q.v, q.v), q.a);
-                }
-        }
-        if (shift_png)                                         /* shift-keys.png: its own light and shadow */
-            for (int y = 0; y < BAR_TOP_H - 1; y++)
-                for (int x = 0; x < W; x++) {
-                    const uint8_t *q = shift_png + 4 * (y * W + x);
-                    if (q[3]) blend_px(x, y, rgb(q[0], q[1], q[2]), q[3]);
-                }
+        draw_bar_keys(7);
         draw_star(kx[0] + kw[0] / 2.0, 22.5, 9, shift_sel_fav ? th.fav_star : th.shift_text);
         for (int k = 1; k < 3; k++)
             if (lab[k][0]) text_center(&FONT_LABEL, kx[k] + kw[k] / 2, 27, lab[k], kw[k] - 10, th.shift_text);
@@ -810,11 +849,20 @@ static void draw_top_bar(int countdown) {
     }
     fill(0, 0, W, BAR_TOP_H, th.top_bg, pct(th.top_opacity));
     fill(0, BAR_TOP_H - 1, W, 1, th.top_line, 255);
-    text(&FONT_NAME, 14, 28, "SampleBoot", th.top_title);
+    int cw = 0;
     if (countdown >= 0) {
         snprintf(buf, sizeof buf, "Auto start in %d s", countdown);
-        text(&FONT_LABEL, W - 14 - text_w(&FONT_LABEL, buf), 28, buf, th.top_countdown);
+        cw = text_w(&FONT_LABEL, buf);
+        text(&FONT_LABEL, W - 14 - cw, 28, buf, th.top_countdown);
     }
+    if (name_filter[0]) {                       /* a filter typed with the pads */
+        char ff[120];
+        int lw = text_w(&FONT_LABEL, "Filter ");
+        text(&FONT_LABEL, 14, 28, "Filter ", th.top_countdown);
+        fit(&FONT_NAME, name_filter, W - 28 - lw - cw - 10, ff, sizeof ff);
+        text(&FONT_NAME, 14 + lw, 28, ff, th.top_title);
+    } else
+    text(&FONT_NAME, 14, 28, "SampleBoot", th.top_title);
 }
 
 #define LIST_ROW 25   /* 6 rows between the bars */
@@ -860,8 +908,168 @@ static void draw_list(int sel, int countdown) {
     draw_top_bar(countdown);
 }
 
+/* ---- the pad keypad: types the name filter, as on an old phone ----
+ * A pad opens it. The 16 keys sit as the pads do; a key with several letters
+ * gives the next one when tapped again within a second. The left button
+ * above the screen cancels the filter, the right one keeps it. */
+enum { KA_CHARS, KA_CLR, KA_DEL, KA_NEXT, KA_MODE };
+typedef struct { const char *label, *chars; int act; } kp_key_t;
+static const kp_key_t kp_abc[16] = {        /* top row first: pads 13-16, 9-12, 5-8, 1-4 */
+    {"CLR", "", KA_CLR},   {"abc", "abc", 0},   {"def", "def", 0},   {"DEL", "", KA_DEL},
+    {"ghi", "ghi", 0},     {"jkl", "jkl", 0},   {"mno", "mno", 0},   {"", "", KA_NEXT},
+    {"pqrs", "pqrs", 0},   {"tuv", "tuv", 0},   {"wxyz", "wxyz", 0}, {"123", "", KA_MODE},
+    {"SPACE", " ", 0},     {"SPACE", " ", 0},   {"SPACE", " ", 0},   {".", ".", 0},
+};
+static const kp_key_t kp_num[16] = {
+    {"1", "1", 0}, {"2", "2", 0}, {"3", "3", 0}, {"DEL", "", KA_DEL},
+    {"4", "4", 0}, {"5", "5", 0}, {"6", "6", 0}, {"", "", KA_NEXT},
+    {"7", "7", 0}, {"8", "8", 0}, {"9", "9", 0}, {"ABC", "", KA_MODE},
+    {"0", "0", 0}, {"0", "0", 0}, {"0", "0", 0}, {".", ".", 0},
+};
+#define KP_TAP_S 1.0          /* a second tap within this gives the key's next letter */
+#define KP_MAX 40
+static int kp_open, kp_digits;
+static char kp_text[KP_MAX + 1];            /* the letters typed and confirmed */
+static int kp_pend = -1, kp_pend_i;         /* the key being tapped and which of its letters */
+static double kp_pend_t, kp_hit_until;      /* its last tap; the pressed key shows until then */
+static int kp_hit = -1, kp_ver;             /* the key last pressed; changes on every change */
+
+static const kp_key_t *kp_keys(void) { return kp_digits ? kp_num : kp_abc; }
+
+/* The filter: the letters confirmed and the one being tapped. */
+static void kp_filter(void) {
+    size_t n = strlen(kp_text);
+    snprintf(name_filter, sizeof name_filter, "%s", kp_text);
+    if (kp_pend >= 0 && n < sizeof name_filter - 1) {
+        name_filter[n] = kp_keys()[kp_pend].chars[kp_pend_i];
+        name_filter[n + 1] = 0;
+    }
+}
+static void kp_commit(void) {
+    size_t n = strlen(kp_text);
+    if (kp_pend >= 0 && n < KP_MAX) { kp_text[n] = kp_keys()[kp_pend].chars[kp_pend_i]; kp_text[n + 1] = 0; }
+    kp_pend = -1;
+}
+/* A pad: key 0-15 on screen, top row first. */
+static void kp_press(int key) {
+    const kp_key_t *k = &kp_keys()[key];
+    double t = now_s();
+    kp_hit = key; kp_hit_until = t + 0.25; kp_ver++;
+    switch (k->act) {
+    case KA_CLR:  kp_text[0] = 0; kp_pend = -1; break;
+    case KA_DEL:
+        if (kp_pend >= 0) kp_pend = -1;
+        else if (kp_text[0]) kp_text[strlen(kp_text) - 1] = 0;
+        break;
+    case KA_NEXT: kp_commit(); break;
+    case KA_MODE: kp_commit(); kp_digits = !kp_digits; break;
+    default: {
+        int n = (int)strlen(k->chars);
+        if (n > 1 && kp_pend == key && t - kp_pend_t < KP_TAP_S) kp_pend_i = (kp_pend_i + 1) % n;
+        else {
+            kp_commit();
+            size_t l = strlen(kp_text);
+            if (l >= KP_MAX) break;
+            if (n > 1) { kp_pend = key; kp_pend_i = 0; }
+            else { kp_text[l] = k->chars[0]; kp_text[l + 1] = 0; }
+        }
+        kp_pend_t = t;
+    }
+    }
+    kp_filter();
+}
+/* After a second without taps the letter being tapped is confirmed. */
+static void kp_tick(void) {
+    double t = now_s();
+    if (kp_pend >= 0 && t - kp_pend_t >= KP_TAP_S) { kp_commit(); kp_ver++; }
+    if (kp_hit >= 0 && t >= kp_hit_until) { kp_hit = -1; kp_ver++; }
+}
+static void kp_clear(void) {
+    kp_text[0] = 0; kp_pend = -1; kp_digits = 0; kp_hit = -1; name_filter[0] = 0; kp_ver++;
+}
+
+/* A right-pointing arrow, for the key that confirms a letter. */
+static void draw_kp_arrow(int cx, int cy, uint32_t c) {
+    fill(cx - 8, cy - 1, 14, 2, c, 255);
+    chevron(cx + 4.5, cy, 10, 1.7, +1, c);
+}
+
+/* The bottom bar under the keypad and an empty list: the chosen system. */
+static void draw_name_bar(int sel) {
+    fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, 255);
+    fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
+    if (!n_entries) { text_center(&FONT_LABEL, W / 2, H - 25, "No system matches", W - 64, th.bot_info); return; }
+    if (entries[sel].fav) {
+        char nm[200];
+        fit(&FONT_TITLE, entry_label(sel), W - 64 - 18, nm, sizeof nm);
+        int tw = text_w(&FONT_TITLE, nm), x0 = (W - tw - 16) / 2;
+        draw_star(x0 + 6, H - 30, 6.5, th.fav_star);
+        text(&FONT_TITLE, x0 + 16, H - 25, nm, th.bot_name);
+    } else
+    text_center(&FONT_TITLE, W / 2, H - 25, entry_label(sel), W - 64, th.bot_name);
+    char buf[120];
+    snprintf(buf, sizeof buf, "%d / %d   \xc2\xb7   turn to browse   \xc2\xb7   push to start", sel + 1, n_entries);
+    text_center(&FONT_SMALL, W / 2, H - 8, buf, W - 16, th.bot_info);
+    draw_arrows();
+}
+
+#define KP_FIELD_Y 49   /* the field with the letters typed: rows 49-74 */
+#define KP_GRID_Y 79    /* the keys: 4 rows of 27 px, 2 px apart, rows 79-192 */
+#define KP_ROW 27
+static void draw_keypad(int sel, int countdown) {
+    char buf[64];
+    for (int k = BAR_TOP_H * W; k < BAR_BOT_Y * W; k++) fb[k] = th.kp_bg;
+    /* the field: letters typed, the one being tapped highlighted, a cursor */
+    fill(2, KP_FIELD_Y, W - 4, 26, th.kp_field_bg, 255);
+    int x = 9, base = KP_FIELD_Y + 18, maxw = W - 9 - 40;
+    const char *t = kp_text;
+    while (text_w(&FONT_LABEL, t) > maxw - 14) t++;       /* long: show its end */
+    text(&FONT_LABEL, x, base, t, th.kp_field_text);
+    x += text_w(&FONT_LABEL, t);
+    if (kp_pend >= 0) {
+        buf[0] = kp_keys()[kp_pend].chars[kp_pend_i]; buf[1] = 0;
+        int w = buf[0] == ' ' ? 6 : text_w(&FONT_LABEL, buf);
+        fill(x, KP_FIELD_Y + 4, w + 2, 18, th.kp_hit, 255);
+        text(&FONT_LABEL, x + 1, base, buf, th.kp_hit_text);
+        x += w + 2;
+    } else fill(x + 1, KP_FIELD_Y + 5, 2, 16, th.kp_field_text, 255);
+    if (!kp_text[0] && kp_pend < 0) text(&FONT_LABEL, x + 8, base, "type with the pads", th.kp_action);
+    if (countdown >= 0) {
+        snprintf(buf, sizeof buf, "%d s", countdown);
+        text(&FONT_SMALL, W - 9 - text_w(&FONT_SMALL, buf), base - 1, buf, th.kp_action);
+    }
+    /* the keys, as the pads */
+    const kp_key_t *keys = kp_keys();
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) {
+            int i = r * 4 + c, x0 = 2 + c * 319 / 4, x1 = 2 + (c + 1) * 319 / 4 - 3, y0 = KP_GRID_Y + r * (KP_ROW + 2);
+            int hit = i == kp_hit || i == kp_pend;
+            uint32_t bg = hit ? th.kp_hit : th.kp_key, fg = hit ? th.kp_hit_text : keys[i].act ? th.kp_action : th.kp_text;
+            fill(x0, y0, x1 - x0, KP_ROW, bg, 255);
+            if (!hit) fill(x0, y0, x1 - x0, 1, rgb(255, 255, 255), 14);      /* a faint light on the upper edge */
+            if (keys[i].act == KA_NEXT) draw_kp_arrow((x0 + x1) / 2, y0 + KP_ROW / 2, fg);
+            else text_center(&FONT_LABEL, (x0 + x1) / 2, y0 + 18, keys[i].label, x1 - x0 - 4, fg);
+        }
+    /* the bars */
+    if (now_s() < knobs_until) draw_knob_strip(); else draw_name_bar(sel);
+    if (shift_held) { draw_top_bar(countdown); return; }
+    draw_bar_keys(5);
+    text_center(&FONT_LABEL, kx[0] + kw[0] / 2, 27, "Cancel", kw[0] - 10, th.shift_text);
+    text_center(&FONT_LABEL, kx[2] + kw[2] / 2, 27, "Done", kw[2] - 10, th.shift_text);
+    if (!n_entries) snprintf(buf, sizeof buf, "none");
+    else snprintf(buf, sizeof buf, "%d found", n_entries);
+    text_center(&FONT_LABEL, kx[1] + kw[1] / 2, 27, buf, kw[1] - 6, th.kp_action);
+}
+
 static void draw_menu(int sel, int countdown) {
     char buf[160];
+    if (kp_open) { draw_keypad(sel, countdown); return; }
+    if (!n_entries) {                             /* the filter leaves nothing */
+        for (int k = 0; k < W * H; k++) fb[k] = th.list_bg;
+        draw_name_bar(0);
+        draw_top_bar(countdown);
+        return;
+    }
     if (view_mode == VIEW_LIST) { draw_list(sel, countdown); return; }
     draw_entry_bg(sel);
     draw_top_bar(countdown);
@@ -1371,6 +1579,11 @@ static int m_status, m_need, m_n, m_sysex;
 static uint8_t m_d[2];
 static int m_button;   /* a button above the screen pressed with SHIFT held: 1 left, 2 middle, 3 right */
 static int m_k2 = -1, m_k2_ref = -1, m_k2_step;  /* K2: last value, value at the last step, steps to apply */
+static int m_plain;    /* a button above the screen pressed without SHIFT: 1 left, 2 middle, 3 right */
+static int m_pad[32], m_npad;   /* pads struck: keypad keys 0-15, top row first */
+/* The pads' notes on channel 10, pad 1 to pad 16 (sample-base's measurements,
+ * docs/HARDWARE.md). Pad 1 is at the bottom left, pad 13 at the top left. */
+static const uint8_t pad_notes[16] = {37, 36, 42, 82, 40, 38, 46, 44, 48, 47, 45, 43, 49, 55, 51, 53};
 
 /* Returns the number of steps (+ next, - previous) and sets *go. */
 static int midi_feed(uint8_t b, int *go) {
@@ -1402,8 +1615,13 @@ static int midi_feed(uint8_t b, int *go) {
     }
     else if ((m_status == 0x90 || m_status == 0x80) && m_d[0] == 49)        /* SHIFT, held */
         shift_held = m_status == 0x90 && m_d[1] > 0;
-    else if (m_status == 0x90 && m_d[1] > 0 && m_d[0] >= 12 && m_d[0] <= 14 && shift_held)
-        m_button = m_d[0] - 11;                       /* the three buttons above the screen */
+    else if (m_status == 0x90 && m_d[1] > 0 && m_d[0] >= 12 && m_d[0] <= 14) {
+        if (shift_held) m_button = m_d[0] - 11;       /* the three buttons above the screen */
+        else m_plain = m_d[0] - 11;
+    } else if (m_status == 0x99 && m_d[1] > 0) {      /* a pad struck */
+        for (int i = 0; i < 16; i++)
+            if (pad_notes[i] == m_d[0] && m_npad < 32) m_pad[m_npad++] = (3 - i / 4) * 4 + i % 4;
+    }
     return 0;
 }
 
@@ -1968,6 +2186,18 @@ int main(int argc, char **argv) {
         shift_sel_fav = entries[2].fav; shift_held = 1; draw_menu(2, opt_timeout); snprintf(p, sizeof p, "%s/shift_fav.ppm", render_dir); save_ppm(p);
         shift_sel_fav = entries[4].fav; draw_menu(4, opt_timeout); snprintf(p, sizeof p, "%s/shift_fav_on.ppm", render_dir); save_ppm(p);
         shift_held = 0;
+        /* the pad keypad */
+        kp_open = 1; kp_clear(); rebuild_view(""); draw_menu(0, opt_timeout); snprintf(p, sizeof p, "%s/keypad_empty.ppm", render_dir); save_ppm(p);
+        strcpy(kp_text, "sa"); kp_pend = 6; kp_pend_i = 0; kp_hit = 6; kp_filter(); rebuild_view("");
+        draw_menu(0, 12); snprintf(p, sizeof p, "%s/keypad_sam.ppm", render_dir); save_ppm(p);
+        kp_pend = -1; kp_hit = -1; kp_digits = 1; strcpy(kp_text, "0.1"); kp_filter(); rebuild_view("");
+        draw_menu(0, -1); snprintf(p, sizeof p, "%s/keypad_123.ppm", render_dir); save_ppm(p);
+        kp_digits = 0; strcpy(kp_text, "zzz"); kp_filter(); rebuild_view("");
+        draw_menu(0, -1); snprintf(p, sizeof p, "%s/keypad_none.ppm", render_dir); save_ppm(p);
+        kp_open = 0; strcpy(kp_text, "mpc"); kp_filter(); rebuild_view("");
+        draw_menu(1, opt_timeout); snprintf(p, sizeof p, "%s/filter_carousel.ppm", render_dir); save_ppm(p);
+        view_mode = VIEW_LIST; draw_menu(1, opt_timeout); snprintf(p, sizeof p, "%s/filter_list.ppm", render_dir); save_ppm(p);
+        view_mode = VIEW_CAROUSEL; kp_clear(); rebuild_view("");
         draw_message("Switching off\xe2\x80\xa6"); snprintf(p, sizeof p, "%s/off.ppm", render_dir); save_ppm(p);
         static const char *styles[] = {"dark", "light"};
         for (int s = 0; s < 2; s++) {
@@ -2020,7 +2250,10 @@ int main(int argc, char **argv) {
         } else {
             int limit = browsed ? opt_timeout_browse : opt_timeout;
             cd = opt_timeout > 0 ? (int)(limit - (t - last_input) + 0.999) : -1;
-            if (opt_timeout > 0 && t - last_input >= limit) { logf_("timeout"); break; }
+            if (opt_timeout > 0 && t - last_input >= limit) {
+                if (!n_entries) { kp_clear(); sel = rebuild_view(opt_last); }   /* nothing shown: the last system */
+                logf_("timeout"); break;
+            }
             if (cd >= 1 && cd <= 5 && cd != beeped) {
                 countdown_beep(cd);
                 if (!reported && pcm_fd >= 0) { reported = 1; audio_report(); }
@@ -2028,17 +2261,19 @@ int main(int argc, char **argv) {
             }
             if (cd > 5) beeped = 0;
         }
-        int knobs = t < knobs_until, favs = fav_only * 2 + entries[sel].fav;
-        shift_sel_fav = entries[sel].fav;
-        static int shown_n = -1;
+        if (kp_open) kp_tick();
+        int has = n_entries > 0;
+        int knobs = t < knobs_until, favs = fav_only * 2 + (has && entries[sel].fav);
+        shift_sel_fav = has && entries[sel].fav;
+        static int shown_n = -1, shown_kp = -1;
         if (sel != shown_sel || cd != shown_cd || fw_done != shown_fw || confirm != shown_confirm ||
             shift_held != shown_shift || view_mode != shown_view || sort_mode != shown_sort ||
-            knobs != shown_knobs || favs != shown_favs || n_entries != shown_n) {
+            knobs != shown_knobs || favs != shown_favs || n_entries != shown_n || kp_ver != shown_kp) {
             if (confirm) draw_confirm(sel, cd); else draw_menu(sel, cd);
             present();
             shown_sel = sel; shown_cd = cd; shown_fw = fw_done; shown_confirm = confirm;
             shown_shift = shift_held; shown_view = view_mode; shown_sort = sort_mode;
-            shown_knobs = knobs; shown_favs = favs; shown_n = n_entries;
+            shown_knobs = knobs; shown_favs = favs; shown_n = n_entries; shown_kp = kp_ver;
         }
         struct pollfd p[2]; int np = 0;
         if (midi >= 0) { p[np].fd = midi; p[np].events = POLLIN; np++; }
@@ -2046,7 +2281,7 @@ int main(int argc, char **argv) {
         int r = poll(p, (nfds_t)np, 100);
         if (r < 0 && errno != EINTR) { usleep(100000); continue; }
         int steps = 0, push = 0, power = 0, was_shift = shift_held;
-        m_button = 0; m_k2_step = 0;
+        m_button = 0; m_k2_step = 0; m_plain = 0; m_npad = 0;
         for (int k = 0; k < np; k++) {
             if (!(p[k].revents & (POLLIN | POLLERR | POLLHUP))) continue;
             if (p[k].fd == midi) {
@@ -2078,14 +2313,14 @@ int main(int argc, char **argv) {
             write_menu_state(); last_input = now_s(); browsed = 1;
         } else if (m_button == 2) {                        /* SHIFT + middle: favourites only, or all */
             char id[256];
-            snprintf(id, sizeof id, "%s", entries[sel].id);
+            snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
             fav_only = !fav_only;
             sel = rebuild_view(id);
             logf_("showing %s (%d entries)", fav_only ? "favourites only" : "all systems", n_entries);
             write_menu_state(); last_input = now_s(); browsed = 1;
-        } else if (m_button == 1) {                        /* SHIFT + left: favourite or not */
+        } else if (m_button == 1 && n_entries) {           /* SHIFT + left: favourite or not */
             char id[256];
-            snprintf(id, sizeof id, "%s", entries[sel].id);
+            snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
             for (int j = 0; j < n_pool; j++)
                 if (!strcmp(pool[j].id, id)) { pool[j].fav = !pool[j].fav; logf_("%s: %s", id, pool[j].fav ? "favourite" : "no longer a favourite"); }
             sel = rebuild_view(id);
@@ -2093,16 +2328,34 @@ int main(int argc, char **argv) {
         }
         if (m_k2_step && (m_k2_step & 1)) {                /* K2: A-Z or Z-A */
             char id[256];
-            snprintf(id, sizeof id, "%s", entries[sel].id);
+            snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
             sort_mode = sort_mode == SORT_ZA ? SORT_AZ : SORT_ZA;
             sel = rebuild_view(id);
             logf_("sort: %s", sort_mode == SORT_ZA ? "Z-A" : "A-Z");
             write_menu_state();
         }
+        if (m_npad || (kp_open && m_plain)) {             /* the pad keypad and its filter */
+            char id[256];
+            snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
+            if (m_npad && !kp_open) { kp_open = 1; kp_ver++; logf_("keypad open"); }
+            for (int k = 0; k < m_npad; k++) kp_press(m_pad[k]);
+            if (m_plain == 1) { kp_clear(); kp_open = 0; logf_("keypad: filter cancelled"); }
+            else if (m_plain == 3) {
+                kp_commit(); kp_filter(); kp_open = 0; kp_ver++;
+                if (name_filter[0]) {
+                    sel = rebuild_view(id);
+                    if (!n_entries) { kp_clear(); logf_("keypad: nothing matches, filter cleared"); }
+                    else logf_("filter: \"%s\" (%d entries)", name_filter, n_entries);
+                }
+                else logf_("keypad closed, no filter");
+            }
+            sel = rebuild_view(id);
+            last_input = now_s(); browsed = 1;
+        }
         if (m_k2 >= 0 && t < knobs_until) { last_input = now_s(); browsed = 1; }
-        if (push) go = 1;
-        if (steps || go) last_input = now_s();
-        if (steps) { sel = ((sel + steps) % n_entries + n_entries) % n_entries; browsed = 1; }   /* carousel wraps */
+        if (push && n_entries) go = 1;
+        if (steps || push) last_input = now_s();
+        if (steps && n_entries) { sel = ((sel + steps) % n_entries + n_entries) % n_entries; browsed = 1; }   /* carousel wraps */
     }
     audio_end();
     if (poweroff) {

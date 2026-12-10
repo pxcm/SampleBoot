@@ -25,6 +25,14 @@
   shows a star: white, yellow when the system is a favourite (dev10). SHIFT + the middle
   button shows only the stock firmware and the favourites, or everything.
   Kept in `menu.state`. (1.1.0-dev9)
+- **Filter by name.** Striking a pad opens a keypad laid out as the pads,
+  as on an old phone (tap a key again within a second for its next letter;
+  `123` for digits). The menu shows only the systems whose name contains the
+  letters, upper or lower case, with a space, `-` and `_` taken as the same.
+  The left button above the screen cancels the filter, the right one keeps it
+  and shows it in the top bar; the wheel browses and starts the systems found
+  while typing. Not kept between starts. Colours: the `KEYPAD_*` keys in
+  `sampleboot.conf`. (1.1.0-dev11)
 - While SHIFT is held, the top bar shows what the buttons above the screen do,
   as three keys (1.1.0-dev2, from a mockup by the author).
 - `VIEW` and `SORT` in `sampleboot.conf`; the last choice made on the MPC is
