@@ -49,6 +49,15 @@
   (the theme editor's presets, completed for the list, the SHIFT keys and the
   keypad). Colours of one's own that match no theme are first saved there as
   `My colours.conf`, so choosing a theme never loses them. (1.1.0-dev14)
+- **Colours on the MPC.** A third page of the options lists every colour and
+  opacity of the theme, each with a swatch. A push changes the one chosen:
+  K1, K2 and K3 turn its red, green and blue (an opacity turns with the
+  wheel), shown on the screen that uses it, with a strip of the values while
+  a knob turns. Another push keeps it and writes it into `sampleboot.conf`;
+  the middle or left button above the screen leaves it as it was.
+  (1.1.0-dev15)
+- The dashes of the pages not shown are the labels' colour, faint, so they
+  show on any theme. (1.1.0-dev15)
 - While SHIFT is held, the top bar shows what the buttons above the screen do,
   as three keys (1.1.0-dev2, from a mockup by the author).
 - `VIEW` and `SORT` in `sampleboot.conf`; the last choice made on the MPC is
