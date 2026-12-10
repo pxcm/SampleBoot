@@ -57,7 +57,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev11"
+#define VERSION "1.1.0-dev12"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -1061,8 +1061,231 @@ static void draw_keypad(int sel, int countdown) {
     text_center(&FONT_LABEL, kx[1] + kw[1] / 2, 27, buf, kw[1] - 6, th.kp_action);
 }
 
+/* ---- the options: settings of sampleboot.conf, changed on the MPC ----
+ * SHIFT + pushing the wheel opens them. The wheel picks a setting, a push
+ * lets the wheel change it, another push keeps it. The left button above the
+ * screen goes back to the menu and saves what changed into sampleboot.conf,
+ * changing only the value on each line (comments stay). */
+enum { OP_VIEW, OP_SORT, OP_TIMEOUT, OP_BROWSE, OP_BEEP, OP_SPLASH, OP_SPLASH_TIME, OP_GRACE, OP_HISTORY, OP_N };
+static const char *op_label[OP_N] = {
+    "View", "Sort order", "Countdown", "Countdown after browsing", "Beeps",
+    "Splash screen", "Splash time", "Wait for a system", "Boot logs kept",
+};
+static const char *op_key[OP_N] = {
+    "VIEW", "SORT", "TIMEOUT", "TIMEOUT_BROWSE", "BEEP", "SPLASH", "SPLASH_TIME", "GRACE", "BOOT_HISTORY",
+};
+static const int op_vals_timeout[] = {0, 3, 5, 10, 15, 20, 30, 60};
+static const int op_vals_browse[] = {5, 10, 15, 20, 30, 60, 120};
+static const int op_vals_beep[] = {0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
+static const int op_vals_stime[] = {1, 2, 3, 4, 5};
+static const int op_vals_grace[] = {30, 45, 60, 90, 120, 180};
+static const int op_vals_hist[] = {0, 5, 10, 20, 50};
+static int opt_grace = 60, opt_history = 10;     /* read from sampleboot.conf: used by sampleboot.sh */
+static char op_splash_custom[64];                /* SPLASH set to a name of one's own */
+static char op_splash_buf[64];
+static int op_open, op_sel, op_edit, op_changed, op_ver;
+
+static void op_value(int i, char *out, size_t n) {
+    switch (i) {
+    case OP_VIEW: snprintf(out, n, "%s", view_mode == VIEW_LIST ? "List" : "Full screen"); break;
+    case OP_SORT: snprintf(out, n, "%s", sort_mode == SORT_ZA ? "Z-A" : "A-Z"); break;
+    case OP_TIMEOUT: if (opt_timeout <= 0) snprintf(out, n, "Off"); else snprintf(out, n, "%d s", opt_timeout); break;
+    case OP_BROWSE: snprintf(out, n, "%d s", opt_timeout_browse); break;
+    case OP_BEEP: if (opt_beep <= 0) snprintf(out, n, "Off"); else snprintf(out, n, "%d %%", opt_beep); break;
+    case OP_SPLASH: snprintf(out, n, "%s", !strcmp(opt_splash, "dark") ? "Dark" : !strcmp(opt_splash, "light") ? "Light"
+                                         : !strcmp(opt_splash, "off") ? "Off" : opt_splash); break;
+    case OP_SPLASH_TIME: snprintf(out, n, "%g s", opt_splash_time); break;
+    case OP_GRACE: snprintf(out, n, "%d s", opt_grace); break;
+    case OP_HISTORY: if (opt_history <= 0) snprintf(out, n, "None"); else snprintf(out, n, "%d", opt_history); break;
+    }
+}
+/* The value as it goes into sampleboot.conf. */
+static void op_conf_value(int i, char *out, size_t n) {
+    switch (i) {
+    case OP_TIMEOUT: snprintf(out, n, "%d", opt_timeout); break;
+    case OP_BROWSE: snprintf(out, n, "%d", opt_timeout_browse); break;
+    case OP_BEEP: snprintf(out, n, "%d", opt_beep); break;
+    case OP_SPLASH: snprintf(out, n, "%s", opt_splash); break;
+    case OP_SPLASH_TIME: snprintf(out, n, "%g", opt_splash_time); break;
+    case OP_GRACE: snprintf(out, n, "%d", opt_grace); break;
+    case OP_HISTORY: snprintf(out, n, "%d", opt_history); break;
+    default: out[0] = 0;
+    }
+}
+/* One step along a list of values; a value not in the list moves to its neighbour. */
+static int op_step_int(int cur, const int *v, int nv, int d) {
+    int i = 0;
+    while (i < nv && v[i] < cur) i++;
+    if (d > 0) { if (i < nv && v[i] == cur) i++; if (i >= nv) i = nv - 1; }
+    else { i--; if (i < 0) i = 0; }
+    return v[i];
+}
+#define NV(a) (int)(sizeof a / sizeof a[0])
+/* Changes setting i by d steps (+1 or -1). Returns 1 if it changed. */
+static int op_change(int i, int d) {
+    char before[64], after[64];
+    op_value(i, before, sizeof before);
+    switch (i) {
+    case OP_VIEW: view_mode = view_mode == VIEW_LIST ? VIEW_CAROUSEL : VIEW_LIST; break;
+    case OP_SORT: sort_mode = sort_mode == SORT_ZA ? SORT_AZ : SORT_ZA; break;
+    case OP_TIMEOUT: opt_timeout = op_step_int(opt_timeout, op_vals_timeout, NV(op_vals_timeout), d); break;
+    case OP_BROWSE: opt_timeout_browse = op_step_int(opt_timeout_browse, op_vals_browse, NV(op_vals_browse), d); break;
+    case OP_BEEP: opt_beep = op_step_int(opt_beep, op_vals_beep, NV(op_vals_beep), d); break;
+    case OP_SPLASH: {
+        const char *names[4] = {"dark", "light", "off", op_splash_custom};
+        int n = op_splash_custom[0] ? 4 : 3, k = 0;
+        while (k < n && strcmp(names[k], opt_splash)) k++;
+        if (k >= n) k = 0;
+        k = k + d < 0 ? 0 : k + d >= n ? n - 1 : k + d;
+        snprintf(op_splash_buf, sizeof op_splash_buf, "%s", names[k]);
+        opt_splash = op_splash_buf;
+        break;
+    }
+    case OP_SPLASH_TIME: opt_splash_time = op_step_int((int)(opt_splash_time + 0.5), op_vals_stime, NV(op_vals_stime), d); break;
+    case OP_GRACE: opt_grace = op_step_int(opt_grace, op_vals_grace, NV(op_vals_grace), d); break;
+    case OP_HISTORY: opt_history = op_step_int(opt_history, op_vals_hist, NV(op_vals_hist), d); break;
+    }
+    op_value(i, after, sizeof after);
+    if (!strcmp(before, after)) return 0;
+    op_changed |= 1 << i; op_ver++;
+    return 1;
+}
+
+/* A value from sampleboot.conf, as the shell reads it; "" if missing. */
+static void conf_get(const char *key, char *out, size_t n) {
+    char path[1100], line[512];
+    size_t kl = strlen(key);
+    out[0] = 0;
+    snprintf(path, sizeof path, "%s/sampleboot/sampleboot.conf", opt_autorun);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        if (strncmp(p, key, kl) || p[kl] != '=') continue;
+        p += kl + 1;
+        size_t k = 0;
+        if (*p == '"' || *p == '\'') { char q = *p++; while (*p && *p != q && k < n - 1) out[k++] = *p++; }
+        else while (*p && !isspace((unsigned char)*p) && k < n - 1) out[k++] = *p++;
+        out[k] = 0;
+    }
+    fclose(f);
+}
+static void read_options(void) {
+    char v[64];
+    conf_get("GRACE", v, sizeof v); if (v[0]) opt_grace = atoi(v);
+    conf_get("BOOT_HISTORY", v, sizeof v); if (v[0]) opt_history = atoi(v);
+    if (strcmp(opt_splash, "dark") && strcmp(opt_splash, "light") && strcmp(opt_splash, "off"))
+        snprintf(op_splash_custom, sizeof op_splash_custom, "%s", opt_splash);
+}
+
+/* Sets KEY's value in sampleboot.conf: the rest of the line (spacing and
+ * comment) stays, and so do the quotes if it had them. A missing key is added
+ * at the end. Written to a new file, then renamed over the old one. */
+static int conf_set(const char *key, const char *val) {
+    char path[1100], tmp[1110], line[1024];
+    size_t kl = strlen(key);
+    snprintf(path, sizeof path, "%s/sampleboot/sampleboot.conf", opt_autorun);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *in = fopen(path, "r"), *out = fopen(tmp, "w");
+    if (!out) { if (in) fclose(in); return -1; }
+    int done = 0;
+    while (in && fgets(line, sizeof line, in)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        if (done || strncmp(p, key, kl) || p[kl] != '=') { fputs(line, out); continue; }
+        char *v = p + kl + 1, *e = v;
+        char q = (*v == '"' || *v == '\'') ? *v : 0;
+        if (q) { e = strchr(v + 1, q); e = e ? e + 1 : v + strlen(v); }
+        else while (*e && !isspace((unsigned char)*e)) e++;
+        int vl = (int)strlen(val), ol = (int)(e - v) - (q ? 2 : 0);
+        char nl[1400];
+        int o = snprintf(nl, sizeof nl, "%.*s", (int)(v - line), line);     /* up to "KEY=" */
+        if (q) o += snprintf(nl + o, sizeof nl - (size_t)o, "%c%s%c", q, val, q);
+        else o += snprintf(nl + o, sizeof nl - (size_t)o, "%s", val);
+        int pad = 0;
+        while (e[pad] == ' ') pad++;
+        if (e[pad] == '#') {                 /* keep the comment where it was */
+            int np = pad - (vl - ol);
+            if (np < 1) np = 1;
+            snprintf(nl + o, sizeof nl - (size_t)o, "%*s%s", np, "", e + pad);
+        } else snprintf(nl + o, sizeof nl - (size_t)o, "%s", e);
+        fputs(nl, out);
+        done = 1;
+    }
+    if (!done) fprintf(out, "%s=\"%s\"\n", key, val);
+    if (in) fclose(in);
+    if (fflush(out) || fsync(fileno(out)) || fclose(out)) { unlink(tmp); return -1; }
+    return rename(tmp, path);
+}
+
+static const char *op_help[OP_N] = {
+    "One system per screen, or a list", "The stock firmware stays first", "Before the system shown starts",
+    "The same, once you have browsed", "In the last 5 seconds of the countdown", "From the next start",
+    "From the next start", "Then the stock firmware starts", "Kept in boot-history.log",
+};
+static void draw_options(void) {
+    char buf[96];
+    for (int k = BAR_TOP_H * W; k < BAR_BOT_Y * W; k++) fb[k] = th.list_bg;
+    int rows = (BAR_BOT_Y - BAR_TOP_H) / LIST_ROW, y_pad = (BAR_BOT_Y - BAR_TOP_H - rows * LIST_ROW) / 2;
+    int first = op_sel - rows / 2;
+    if (first > OP_N - rows) first = OP_N - rows;
+    if (first < 0) first = 0;
+    for (int r = 0; r < rows && first + r < OP_N; r++) {
+        int i = first + r, y = BAR_TOP_H + y_pad + r * LIST_ROW;
+        uint32_t c = th.list_text;
+        if (i == op_sel) { fill(0, y, W, LIST_ROW, th.list_sel_bg, 255); c = th.list_sel_text; }
+        op_value(i, buf, sizeof buf);
+        int vw = text_w(&FONT_LABEL, buf), vx = W - 18 - vw;
+        if (i == op_sel && op_edit) {                   /* the value being changed, between arrows */
+            vx = W - 32 - vw;
+            fill(vx - 18, y + 3, vw + 36, LIST_ROW - 6, th.kp_hit, 255);
+            chevron(vx - 10, y + 12.5, 9, 1.4, -1, th.kp_hit_text);
+            chevron(vx + vw + 10, y + 12.5, 9, 1.4, +1, th.kp_hit_text);
+            text(&FONT_LABEL, vx, y + 18, buf, th.kp_hit_text);
+        } else text(&FONT_LABEL, vx, y + 18, buf, i == op_sel ? c : th.list_info);
+        char nm[96];
+        fit(&FONT_LABEL, op_label[i], vx - 14 - 26, nm, sizeof nm);
+        text(&FONT_LABEL, 14, y + 18, nm, c);
+    }
+    if (OP_N > rows) {                                   /* scroll bar */
+        int track = rows * LIST_ROW, y0 = BAR_TOP_H + y_pad;
+        int h = track * rows / OP_N, y = y0 + (track - h) * first / (OP_N - rows);
+        fill(W - 5, y0, 2, track, th.list_info, 90);
+        fill(W - 6, y, 4, h, th.list_info, 255);
+    }
+    fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, 255);
+    fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
+    text_center(&FONT_LABEL, W / 2, H - 25, op_help[op_sel], W - 20, th.bot_name);
+    text_center(&FONT_SMALL, W / 2, H - 8, op_edit ? "turn to change   \xc2\xb7   push to keep"
+                                                   : "turn to choose   \xc2\xb7   push to change", W - 16, th.bot_info);
+    draw_bar_keys(1);
+    text_center(&FONT_LABEL, kx[0] + kw[0] / 2, 27, "Back", kw[0] - 10, th.shift_text);
+    text(&FONT_NAME, kx[1] + 8, 28, "Options", th.top_title);
+    snprintf(buf, sizeof buf, "v%s", VERSION);
+    text(&FONT_SMALL, W - 12 - text_w(&FONT_SMALL, buf), 27, buf, th.top_countdown);
+}
+
+/* Back to the menu: what changed goes into sampleboot.conf (view and sort
+ * into menu.state, as when they change from the menu). */
+static void op_save(void) {
+    char v[64];
+    for (int i = 0; i < OP_N; i++) {
+        if (!(op_changed >> i & 1)) continue;
+        op_value(i, v, sizeof v);
+        logf_("option %s: %s", op_key[i], v);
+        if (i == OP_VIEW || i == OP_SORT) continue;
+        op_conf_value(i, v, sizeof v);
+        if (conf_set(op_key[i], v)) logf_("could not write %s to sampleboot.conf (%s)", op_key[i], strerror(errno));
+    }
+    if (op_changed & (1 << OP_VIEW | 1 << OP_SORT)) write_menu_state();
+    if (op_changed) sync();
+    op_changed = 0;
+}
+
 static void draw_menu(int sel, int countdown) {
     char buf[160];
+    if (op_open) { draw_options(); return; }
     if (kp_open) { draw_keypad(sel, countdown); return; }
     if (!n_entries) {                             /* the filter leaves nothing */
         for (int k = 0; k < W * H; k++) fb[k] = th.list_bg;
@@ -1579,6 +1802,7 @@ static int m_status, m_need, m_n, m_sysex;
 static uint8_t m_d[2];
 static int m_button;   /* a button above the screen pressed with SHIFT held: 1 left, 2 middle, 3 right */
 static int m_k2 = -1, m_k2_ref = -1, m_k2_step;  /* K2: last value, value at the last step, steps to apply */
+static int m_opts;     /* SHIFT + wheel push: the options */
 static int m_plain;    /* a button above the screen pressed without SHIFT: 1 left, 2 middle, 3 right */
 static int m_pad[32], m_npad;   /* pads struck: keypad keys 0-15, top row first */
 /* The pads' notes on channel 10, pad 1 to pad 16 (sample-base's measurements,
@@ -1606,7 +1830,9 @@ static int midi_feed(uint8_t b, int *go) {
     if (m_status == 0xb0 && m_d[0] == 100) {          /* wheel: CC 100 ch 1 */
         if (m_d[1] > 0 && m_d[1] < 64) return m_d[1];
         if (m_d[1] >= 64) return m_d[1] - 128;
-    } else if (m_status == 0x90 && m_d[0] == 111 && m_d[1] > 0) *go = 1;   /* wheel push */
+    } else if (m_status == 0x90 && m_d[0] == 111 && m_d[1] > 0) {        /* wheel push; with SHIFT: options */
+        if (shift_held) m_opts = 1; else *go = 1;
+    }
     else if (m_status == 0xb0 && m_d[0] == 17) {                          /* K2, absolute 0-127 */
         m_k2 = m_d[1];
         if (m_k2_ref < 0) m_k2_ref = m_k2;          /* first value: only takes hold of the knob */
@@ -2164,6 +2390,7 @@ int main(int argc, char **argv) {
         for (int k = 0; k < n_fav_ids; k++) if (!strcmp(pool[j].id, fav_ids[k])) pool[j].fav = 1;
     rebuild_view("");
     load_shift_png();
+    read_options();
     logf_("view: %s, sort: %s, %s", view_mode == VIEW_LIST ? "list" : "carousel", sort_mode == SORT_ZA ? "Z-A" : "A-Z",
           fav_only ? "favourites only" : "all systems");
 
@@ -2198,6 +2425,10 @@ int main(int argc, char **argv) {
         draw_menu(1, opt_timeout); snprintf(p, sizeof p, "%s/filter_carousel.ppm", render_dir); save_ppm(p);
         view_mode = VIEW_LIST; draw_menu(1, opt_timeout); snprintf(p, sizeof p, "%s/filter_list.ppm", render_dir); save_ppm(p);
         view_mode = VIEW_CAROUSEL; kp_clear(); rebuild_view("");
+        op_open = 1; op_sel = 0; draw_menu(0, -1); snprintf(p, sizeof p, "%s/options.ppm", render_dir); save_ppm(p);
+        op_sel = OP_BEEP; op_edit = 1; draw_menu(0, -1); snprintf(p, sizeof p, "%s/options_edit.ppm", render_dir); save_ppm(p);
+        op_sel = OP_HISTORY; op_edit = 0; draw_menu(0, -1); snprintf(p, sizeof p, "%s/options_end.ppm", render_dir); save_ppm(p);
+        op_open = 0;
         draw_message("Switching off\xe2\x80\xa6"); snprintf(p, sizeof p, "%s/off.ppm", render_dir); save_ppm(p);
         static const char *styles[] = {"dark", "light"};
         for (int s = 0; s < 2; s++) {
@@ -2268,12 +2499,12 @@ int main(int argc, char **argv) {
         static int shown_n = -1, shown_kp = -1;
         if (sel != shown_sel || cd != shown_cd || fw_done != shown_fw || confirm != shown_confirm ||
             shift_held != shown_shift || view_mode != shown_view || sort_mode != shown_sort ||
-            knobs != shown_knobs || favs != shown_favs || n_entries != shown_n || kp_ver != shown_kp) {
+            knobs != shown_knobs || favs != shown_favs || n_entries != shown_n || kp_ver + op_ver * 100000 != shown_kp) {
             if (confirm) draw_confirm(sel, cd); else draw_menu(sel, cd);
             present();
             shown_sel = sel; shown_cd = cd; shown_fw = fw_done; shown_confirm = confirm;
             shown_shift = shift_held; shown_view = view_mode; shown_sort = sort_mode;
-            shown_knobs = knobs; shown_favs = favs; shown_n = n_entries; shown_kp = kp_ver;
+            shown_knobs = knobs; shown_favs = favs; shown_n = n_entries; shown_kp = kp_ver + op_ver * 100000;
         }
         struct pollfd p[2]; int np = 0;
         if (midi >= 0) { p[np].fd = midi; p[np].events = POLLIN; np++; }
@@ -2281,7 +2512,7 @@ int main(int argc, char **argv) {
         int r = poll(p, (nfds_t)np, 100);
         if (r < 0 && errno != EINTR) { usleep(100000); continue; }
         int steps = 0, push = 0, power = 0, was_shift = shift_held;
-        m_button = 0; m_k2_step = 0; m_plain = 0; m_npad = 0;
+        m_button = 0; m_k2_step = 0; m_plain = 0; m_npad = 0; m_opts = 0;
         for (int k = 0; k < np; k++) {
             if (!(p[k].revents & (POLLIN | POLLERR | POLLHUP))) continue;
             if (p[k].fd == midi) {
@@ -2307,6 +2538,31 @@ int main(int argc, char **argv) {
         }
         if (power) { confirm_since = now_s(); logf_("power button: asking to switch off"); continue; }
         if (shift_held != was_shift) { last_input = now_s(); browsed = 1; }
+        if (m_opts && !op_open && !kp_open) {             /* SHIFT + push: the options */
+            op_open = 1; op_sel = 0; op_edit = 0; op_changed = 0; op_ver++;
+            logf_("options open");
+            m_opts = 0;
+        }
+        if (op_open) {
+            if (push) { op_edit = !op_edit; op_ver++; }
+            for (int k = 0; steps && k < (steps < 0 ? -steps : steps); k++) {
+                int d = steps > 0 ? 1 : -1;
+                if (op_edit) {
+                    if (op_change(op_sel, d) && op_sel == OP_BEEP && opt_beep > 0) countdown_beep(1);
+                } else if (op_sel + d >= 0 && op_sel + d < OP_N) { op_sel += d; op_ver++; }
+            }
+            if (m_plain == 1 || m_opts) {                  /* Back, or SHIFT + push again */
+                char id[256];
+                snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
+                op_save();
+                op_open = 0; op_edit = 0; op_ver++;
+                sel = rebuild_view(id);
+                logf_("options closed");
+                if (opt_timeout_browse < opt_timeout) opt_timeout_browse = opt_timeout;
+            }
+            last_input = now_s(); browsed = 1;             /* no countdown in the options */
+            continue;
+        }
         if (m_button == 3) {                               /* SHIFT + right: carousel or list */
             view_mode = view_mode == VIEW_LIST ? VIEW_CAROUSEL : VIEW_LIST;
             logf_("view: %s", view_mode == VIEW_LIST ? "list" : "carousel");

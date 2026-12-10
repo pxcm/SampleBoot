@@ -97,6 +97,8 @@ id=$("$RUN/sampleboot-ui" --autorun "$DIR" --last "$last" --timeout "$TIMEOUT" \
     --splash "$SPLASH" --splash-time "$SPLASH_TIME" --rotate "$ROTATE")
 rc=$?
 [ $rc -eq 0 ] && [ -n "$id" ] || { log "sampleboot-ui failed (exit $rc)"; stock; }
+# The options on the MPC may have changed sampleboot.conf (GRACE among them)
+[ -f "$B/sampleboot.conf" ] && . "$B/sampleboot.conf"
 if [ "$id" = __poweroff ]; then
     log "switching off"
     sync
