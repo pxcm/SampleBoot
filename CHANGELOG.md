@@ -39,7 +39,8 @@
   logs kept. The wheel picks a setting, a push lets the wheel change it,
   another push keeps it; the left button above the screen (or SHIFT + push)
   goes back to the menu and saves into `sampleboot.conf`, changing only the
-  values, comments kept. No countdown while they are open. (1.1.0-dev12)
+  values, comments kept. No countdown while they are open. (1.1.0-dev12;
+  "Options" in the same type as the SHIFT keys since dev13)
 - While SHIFT is held, the top bar shows what the buttons above the screen do,
   as three keys (1.1.0-dev2, from a mockup by the author).
 - `VIEW` and `SORT` in `sampleboot.conf`; the last choice made on the MPC is

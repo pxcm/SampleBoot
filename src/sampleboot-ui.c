@@ -57,7 +57,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev12"
+#define VERSION "1.1.0-dev13"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -1261,7 +1261,7 @@ static void draw_options(void) {
                                                    : "turn to choose   \xc2\xb7   push to change", W - 16, th.bot_info);
     draw_bar_keys(1);
     text_center(&FONT_LABEL, kx[0] + kw[0] / 2, 27, "Back", kw[0] - 10, th.shift_text);
-    text(&FONT_NAME, kx[1] + 8, 28, "Options", th.top_title);
+    text_center(&FONT_LABEL, kx[1] + kw[1] / 2, 27, "Options", kw[1] - 10, th.shift_text);
     snprintf(buf, sizeof buf, "v%s", VERSION);
     text(&FONT_SMALL, W - 12 - text_w(&FONT_SMALL, buf), 27, buf, th.top_countdown);
 }
