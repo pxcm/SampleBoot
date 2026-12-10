@@ -99,7 +99,7 @@ starts from `autorun` should work. These are the ones known to work so far.
 | ODDFORM | 1.2.0 beta | – | User report | | – |
 | Rhythmer OS | 0.2.0 – 0.3.0 | 0.3.0 | Tested; 1.4: user report | Keep its `Rhythmer` and `Samples` folders at the card root | [jazzyrhythmer.github.io/mpc-sample](https://jazzyrhythmer.github.io/mpc-sample/) |
 | MPC SXL | alpha.0.1.0 | – | Tested | Install it with the SampleBoot option of its installer, or see [MPC SXL](#mpc-sxl) | [mpcsxl.com](https://mpcsxl.com) |
-| D.S.B Pro | RC16b | – | Tested | Copy its release folder as it is, with an empty `sampleboot.inplace` file in it: without it D.S.B doesn't see the folders at the card root | – |
+| D.S.B Pro | RC16b | – | Tested | Its zip is meant for the card root: make a folder in `autorun/mods/` (for example `DSB-Pro`) and put everything from the zip in it (`autorun`, `HS-OS` and the rest), plus an empty `sampleboot.inplace` file. Without that file D.S.B can't reach the folders at the card root | – |
 | MPC Calculator | 0.1.1-beta | – | Tested | | [2wenty2wo/MPC-Calculator](https://github.com/2wenty2wo/MPC-Calculator) |
 
 The firmware columns show the versions known to work. *Not yet*: the system
