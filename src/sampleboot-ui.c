@@ -57,7 +57,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev15"
+#define VERSION "1.1.0-dev16"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -1603,8 +1603,13 @@ static void draw_col_preview(void) {
     else if (!strncmp(k, "SWITCHOFF", 9)) draw_message("Switching off\xe2\x80\xa6");
     else if (!strncmp(k, "LIST", 4) || !strcmp(k, "FAVOURITE_STAR")) {
         view_mode = VIEW_LIST;
-        for (int i = 0; i < n_entries; i++) if (entries[i].fav && i != sel) { sel = i > 0 ? i - 1 : i + 1; break; }   /* a star in sight */
-        draw_menu(sel < n_entries ? sel : 0, 10);
+        /* a star on a row not chosen: a favourite, or, with none, one marked for the preview only */
+        int f = -1, marked = -1;
+        for (int i = 1; i < n_entries && f < 0; i++) if (entries[i].fav) f = i;
+        if (f < 0 && n_entries > 1) { f = n_entries > 2 ? 2 : 1; entries[f].fav = 1; marked = f; }
+        sel = f > 0 ? f - 1 : 0;
+        draw_menu(sel, 10);
+        if (marked >= 0) entries[marked].fav = 0;
     } else if (!strncmp(k, "SHIFT", 5)) { view_mode = VIEW_CAROUSEL; shift_held = 1; draw_menu(sel, 10); }
     else if (!strncmp(k, "KEYPAD", 6)) {
         char t[sizeof kp_text]; int pd = kp_pend, pi = kp_pend_i, hk = kp_hit;
@@ -2151,7 +2156,7 @@ static int midi_feed(uint8_t b, int *go) {
         m_k2 = m_d[1];
         if (m_k2_ref < 0) m_k2_ref = m_k2;          /* first value: only takes hold of the knob */
         else if (m_k2 - m_k2_ref >= 6 || m_k2_ref - m_k2 >= 6) { m_k2_step += m_k2 > m_k2_ref ? 1 : -1; m_k2_ref = m_k2; }
-        knobs_until = now_s() + 2.0;
+        if (!op_open) knobs_until = now_s() + 2.0;   /* in the options K2 turns green, not the sort */
     }
     else if ((m_status == 0x90 || m_status == 0x80) && m_d[0] == 49)        /* SHIFT, held */
         shift_held = m_status == 0x90 && m_d[1] > 0;
@@ -2754,11 +2759,14 @@ int main(int argc, char **argv) {
         }
         th = th_saved; op_page = 2; op_open = 1; col_sel = 0;
         draw_menu(0, -1); snprintf(p, sizeof p, "%s/colours.ppm", render_dir); save_ppm(p);
-        static const int show[] = {0, 8, 18, 25, 31, 37, 6};
+        static const int show[] = {0, 8, 18, 25, 31, 32, 37, 6};
         for (unsigned j = 0; j < sizeof show / sizeof show[0]; j++) {
             col_sel = show[j]; col_edit = 1; col_strip_until = 1e18; col_menu_sel = 3;
             draw_menu(0, -1); snprintf(p, sizeof p, "%s/colours_edit_%d.ppm", render_dir, show[j]); save_ppm(p);
         }
+        for (int i = 0; i < n_entries; i++) entries[i].fav = 0;
+        col_sel = 32; col_edit = 1; col_menu_sel = 1; draw_menu(0, -1);
+        snprintf(p, sizeof p, "%s/colours_edit_star_nofav.ppm", render_dir); save_ppm(p);
         col_edit = 0; th = th_saved; op_page = 0; op_open = 0;
         draw_message("Switching off\xe2\x80\xa6"); snprintf(p, sizeof p, "%s/off.ppm", render_dir); save_ppm(p);
         static const char *styles[] = {"dark", "light"};
@@ -2876,6 +2884,7 @@ int main(int argc, char **argv) {
         if (shift_held != was_shift) { last_input = now_s(); browsed = 1; }
         if (m_opts && !op_open && !kp_open) {             /* SHIFT + push: the options */
             op_open = 1; op_sel = 0; op_edit = 0; op_changed = 0; op_page = 0; op_ver++;
+            knobs_until = 0;
             logf_("options open");
             m_opts = 0;
         }
