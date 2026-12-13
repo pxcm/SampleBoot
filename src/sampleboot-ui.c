@@ -25,6 +25,8 @@
 #include <math.h>
 #include <sound/asound.h>
 #include <sys/ioctl.h>
+#include <sys/mount.h>
+#include <linux/fs.h>
 #include <sys/mman.h>
 #include <drm/drm.h>
 #include <drm/drm_mode.h>
@@ -57,7 +59,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev17"
+#define VERSION "1.1.0-dev19"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -70,10 +72,35 @@ static const char *opt_input_class = "/sys/class/input", *opt_input_dir = "/dev/
 static const char *opt_stock_bin = "/usr/bin/MPC Sample";
 static const char *opt_splash = "dark";   /* dark, light or off: autorun/sampleboot/splash-<name>.png */
 static double opt_splash_time = 2;
+static int opt_splash_bands = 1;            /* SPLASH_STYLE: bands (with the scan line) or lines (1.0) */
+#define SPLASH_BANDS 34     /* the bands the logo appears in, as on sampleboot.com */
+static void splash_frame_bands(const uint32_t *img, int rows, int beam_a);
 static int opt_timeout = 10, opt_timeout_browse = 20, opt_hold_cs = 80, opt_beep = 100;
 static const char *opt_state = "/run/sampleboot";   /* where the codec volume is kept while lowered */
 static volatile int main_volume = -1;                 /* surface Main Volume knob, 0..127, -1 = unknown */
 
+/* The log: with --log, the boot's log file on the card, opened for each line
+ * (no file stays open on the card, so it can be lent to a computer); while
+ * the card is lent, lines wait in RAM and go to the card when it is back.
+ * Without --log, stderr. */
+static const char *opt_log;
+static int card_lent;
+static char log_wait[16384];
+static size_t log_wait_n;
+static pthread_mutex_t log_mx = PTHREAD_MUTEX_INITIALIZER;
+static void log_line(const char *line, size_t n) {
+    pthread_mutex_lock(&log_mx);
+    int fd = -1;
+    if (opt_log && !card_lent) fd = open(opt_log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+        if (log_wait_n && write(fd, log_wait, log_wait_n) >= 0) log_wait_n = 0;
+        if (write(fd, line, n) < 0) { /* nothing to do */ }
+        close(fd);
+    } else if (opt_log && card_lent) {
+        if (log_wait_n + n <= sizeof log_wait) { memcpy(log_wait + log_wait_n, line, n); log_wait_n += n; }
+    } else if (write(2, line, n) < 0) { /* nothing to do */ }
+    pthread_mutex_unlock(&log_mx);
+}
 static void logf_(const char *fmt, ...) {   /* one write per line: threads do not mix */
     char line[1024];
     va_list ap; va_start(ap, fmt);
@@ -82,7 +109,7 @@ static void logf_(const char *fmt, ...) {   /* one write per line: threads do no
     va_end(ap);
     if (n > (int)sizeof line - 2) n = (int)sizeof line - 2;
     line[n++] = '\n';
-    if (write(2, line, (size_t)n) < 0) { /* nothing to do */ }
+    log_line(line, (size_t)n);
 }
 
 static double now_s(void) {
@@ -632,6 +659,7 @@ static struct {
     uint32_t shift_bg, shift_text, shift_line, shift_key;
     uint32_t fav_star;
     uint32_t kp_bg, kp_key, kp_text, kp_action, kp_hit, kp_hit_text, kp_field_bg, kp_field_text;
+    uint32_t splash_beam;
 } th = {
     0x000000, 0x212123, 0xffffff, 0x8a8a94,
     0x000000, 0x212123, 0xffffff, 0x8a8a94, 0xe1e1e4,
@@ -643,6 +671,7 @@ static struct {
     0x000000, 0xffffff, 0x212123, 0x212121,
     0xffc21a,
     0x000000, 0x212121, 0xffffff, 0x8a8a94, 0xffc21a, 0x000000, 0x111114, 0xffffff,
+    0xffa31a,
 };
 
 static const struct { const char *key; uint32_t *colour; int *percent; } theme_keys[] = {
@@ -669,6 +698,7 @@ static const struct { const char *key; uint32_t *colour; int *percent; } theme_k
     {"KEYPAD_TEXT", &th.kp_text, NULL},        {"KEYPAD_ACTION", &th.kp_action, NULL},
     {"KEYPAD_PRESSED", &th.kp_hit, NULL},      {"KEYPAD_PRESSED_TEXT", &th.kp_hit_text, NULL},
     {"KEYPAD_FIELD_BG", &th.kp_field_bg, NULL}, {"KEYPAD_FIELD_TEXT", &th.kp_field_text, NULL},
+    {"SPLASH_BEAM", &th.splash_beam, NULL},
 };
 
 static int pct(int p) { return (p < 0 ? 0 : p > 100 ? 100 : p) * 255 / 100; }
@@ -1082,13 +1112,13 @@ static void draw_keypad(int sel, int countdown) {
  * lets the wheel change it, another push keeps it. The left button above the
  * screen goes back to the menu and saves what changed into sampleboot.conf,
  * changing only the value on each line (comments stay). */
-enum { OP_VIEW, OP_SORT, OP_TIMEOUT, OP_BROWSE, OP_BEEP, OP_SPLASH, OP_SPLASH_TIME, OP_GRACE, OP_HISTORY, OP_N };
+enum { OP_VIEW, OP_SORT, OP_TIMEOUT, OP_BROWSE, OP_BEEP, OP_SPLASH, OP_SPLASH_STYLE, OP_SPLASH_TIME, OP_GRACE, OP_HISTORY, OP_CARD, OP_N };
 static const char *op_label[OP_N] = {
     "View", "Sort order", "Countdown", "Countdown after browsing", "Beeps",
-    "Splash screen", "Splash time", "Wait for a system", "Boot logs kept",
+    "Splash screen", "Splash animation", "Splash time", "Wait for a system", "Boot logs kept", "SD card on a computer",
 };
 static const char *op_key[OP_N] = {
-    "VIEW", "SORT", "TIMEOUT", "TIMEOUT_BROWSE", "BEEP", "SPLASH", "SPLASH_TIME", "GRACE", "BOOT_HISTORY",
+    "VIEW", "SORT", "TIMEOUT", "TIMEOUT_BROWSE", "BEEP", "SPLASH", "SPLASH_STYLE", "SPLASH_TIME", "GRACE", "BOOT_HISTORY", "",
 };
 static const int op_vals_timeout[] = {0, 3, 5, 10, 15, 20, 30, 60};
 static const int op_vals_browse[] = {5, 10, 15, 20, 30, 60, 120};
@@ -1110,9 +1140,11 @@ static void op_value(int i, char *out, size_t n) {
     case OP_BEEP: if (opt_beep <= 0) snprintf(out, n, "Off"); else snprintf(out, n, "%d %%", opt_beep); break;
     case OP_SPLASH: snprintf(out, n, "%s", !strcmp(opt_splash, "dark") ? "Dark" : !strcmp(opt_splash, "light") ? "Light"
                                          : !strcmp(opt_splash, "off") ? "Off" : opt_splash); break;
+    case OP_SPLASH_STYLE: snprintf(out, n, "%s", opt_splash_bands ? "Bands" : "Lines"); break;
     case OP_SPLASH_TIME: snprintf(out, n, "%g s", opt_splash_time); break;
     case OP_GRACE: snprintf(out, n, "%d s", opt_grace); break;
     case OP_HISTORY: if (opt_history <= 0) snprintf(out, n, "None"); else snprintf(out, n, "%d", opt_history); break;
+    case OP_CARD: snprintf(out, n, "Push"); break;
     }
 }
 /* The value as it goes into sampleboot.conf. */
@@ -1122,6 +1154,7 @@ static void op_conf_value(int i, char *out, size_t n) {
     case OP_BROWSE: snprintf(out, n, "%d", opt_timeout_browse); break;
     case OP_BEEP: snprintf(out, n, "%d", opt_beep); break;
     case OP_SPLASH: snprintf(out, n, "%s", opt_splash); break;
+    case OP_SPLASH_STYLE: snprintf(out, n, "%s", opt_splash_bands ? "bands" : "lines"); break;
     case OP_SPLASH_TIME: snprintf(out, n, "%g", opt_splash_time); break;
     case OP_GRACE: snprintf(out, n, "%d", opt_grace); break;
     case OP_HISTORY: snprintf(out, n, "%d", opt_history); break;
@@ -1157,6 +1190,7 @@ static int op_change(int i, int d) {
         opt_splash = op_splash_buf;
         break;
     }
+    case OP_SPLASH_STYLE: opt_splash_bands = !opt_splash_bands; break;
     case OP_SPLASH_TIME: opt_splash_time = op_step_int((int)(opt_splash_time + 0.5), op_vals_stime, NV(op_vals_stime), d); break;
     case OP_GRACE: opt_grace = op_step_int(opt_grace, op_vals_grace, NV(op_vals_grace), d); break;
     case OP_HISTORY: opt_history = op_step_int(opt_history, op_vals_hist, NV(op_vals_hist), d); break;
@@ -1191,6 +1225,7 @@ static void read_options(void) {
     char v[64];
     conf_get("GRACE", v, sizeof v); if (v[0]) opt_grace = atoi(v);
     conf_get("BOOT_HISTORY", v, sizeof v); if (v[0]) opt_history = atoi(v);
+    conf_get("SPLASH_STYLE", v, sizeof v); if (v[0]) opt_splash_bands = strcmp(v, "lines") != 0;
     if (strcmp(opt_splash, "dark") && strcmp(opt_splash, "light") && strcmp(opt_splash, "off"))
         snprintf(op_splash_custom, sizeof op_splash_custom, "%s", opt_splash);
 }
@@ -1243,7 +1278,8 @@ static int conf_set(const char *key, const char *val) { return conf_set_many(&ke
 static const char *op_help[OP_N] = {
     "One system per screen, or a list", "The stock firmware stays first", "Before the system shown starts",
     "The same, once you have browsed", "In the last 5 seconds of the countdown", "From the next start",
-    "From the next start", "Then the stock firmware starts", "Kept in boot-history.log",
+    "Bands with a scan line, or line by line", "From the next start", "Then the stock firmware starts", "Kept in boot-history.log",
+    "Use it from a computer over USB",
 };
 
 /* ---- themes: sampleboot/themes/<name>.conf, chosen in the options ----
@@ -1396,6 +1432,7 @@ static const char *col_label[] = {
     "Favourite star",
     "Keypad: background", "Keypad: keys", "Keypad: letters", "Keypad: CLR, DEL, 123",
     "Keypad: key struck", "Keypad: its text", "Keypad: field", "Keypad: field text",
+    "Splash: scan line",
 };
 #define N_COL (int)(sizeof theme_keys / sizeof theme_keys[0])
 _Static_assert(sizeof col_label / sizeof col_label[0] == sizeof theme_keys / sizeof theme_keys[0], "a label for every theme key");
@@ -1477,6 +1514,315 @@ static void col_push(void) {
 }
 static void col_cancel(void) { if (col_edit) { th = th_saved; col_edit = 0; op_ver++; } }
 
+/* ---- the SD card on a computer, as a USB drive ----
+ * Started from the options. The card is unmounted (nothing of SampleBoot's
+ * stays open on it: the UI runs from RAM and opens its log for each line), and
+ * a mass_storage function lends it to the computer beside what the USB
+ * connection already carries (audio, MIDI, networking). It comes back when
+ * the computer ejects it, or with a push of the wheel once ejected (SHIFT +
+ * push takes it back anyway); then the menu reads the card again.
+ * The order of the gadget's links matters on this controller: the drive goes
+ * before the network function, whose small endpoint then takes the last
+ * transmit FIFO, too small for the drive's (sample-base's measurements,
+ * docs/HARDWARE.md "SD card access"). */
+static const char *opt_gadget_root = "/sys/kernel/config/usb_gadget";
+static const char *opt_mounts = "/proc/mounts";
+static char cs_mnt[512], cs_dev[256], cs_disk[256], cs_fstype[32], cs_opts[512];
+static char cs_gadget[600], cs_config[700], cs_udc[128], cs_err[96];
+static char cs_links[24][128];                  /* the configuration's links, oldest first */
+static char cs_targets[24][512];                /* the function each one points to */
+static int cs_nlinks, cs_ver, cs_connected, cs_ejected;
+static double cs_next_check;
+
+static void cs_unescape(char *s) {              /* /proc/mounts writes a space as \040 */
+    char *o = s;
+    for (; *s; s++) {
+        if (s[0] == '\\' && s[1] >= '0' && s[1] <= '7' && s[2] >= '0' && s[2] <= '7' && s[3] >= '0' && s[3] <= '7') {
+            *o++ = (char)((s[1] - '0') * 64 + (s[2] - '0') * 8 + (s[3] - '0')); s += 3;
+        } else *o++ = *s;
+    }
+    *o = 0;
+}
+/* The file system that holds path: its device, mount point, type, options. */
+static int cs_find_mount(const char *path) {
+    FILE *f = fopen(opt_mounts, "r");
+    if (!f) return -1;
+    char line[1200], dev[256], mnt[512], type[32], opts[512];
+    size_t best = 0;
+    while (fgets(line, sizeof line, f)) {
+        if (sscanf(line, "%255s %511s %31s %511s", dev, mnt, type, opts) != 4) continue;
+        cs_unescape(mnt); cs_unescape(dev);
+        size_t l = strlen(mnt);
+        if (strncmp(path, mnt, l) || (path[l] && path[l] != '/' && strcmp(mnt, "/")) || l <= best) continue;
+        best = l;
+        snprintf(cs_dev, sizeof cs_dev, "%s", dev); snprintf(cs_mnt, sizeof cs_mnt, "%s", mnt);
+        snprintf(cs_fstype, sizeof cs_fstype, "%s", type); snprintf(cs_opts, sizeof cs_opts, "%s", opts);
+    }
+    fclose(f);
+    return best > 1 ? 0 : -1;
+}
+static int cs_mounted(void) {
+    FILE *f = fopen(opt_mounts, "r");
+    if (!f) return 0;
+    char line[1200], dev[256], mnt[512];
+    int yes = 0;
+    while (!yes && fgets(line, sizeof line, f))
+        if (sscanf(line, "%255s %511s", dev, mnt) == 2) { cs_unescape(mnt); yes = !strcmp(mnt, cs_mnt); }
+    fclose(f);
+    return yes;
+}
+/* mount(2) takes the flags apart from the file system's own options. */
+static int cs_mount(void) {
+    unsigned long fl = 0;
+    char data[512] = "", o[512];
+    snprintf(o, sizeof o, "%s", cs_opts);
+    for (char *t = strtok(o, ","); t; t = strtok(NULL, ",")) {
+        if (!strcmp(t, "ro")) fl |= MS_RDONLY;
+        else if (!strcmp(t, "rw")) ;
+        else if (!strcmp(t, "nosuid")) fl |= MS_NOSUID;
+        else if (!strcmp(t, "nodev")) fl |= MS_NODEV;
+        else if (!strcmp(t, "noexec")) fl |= MS_NOEXEC;
+        else if (!strcmp(t, "sync")) fl |= MS_SYNCHRONOUS;
+        else if (!strcmp(t, "noatime")) fl |= MS_NOATIME;
+        else if (!strcmp(t, "nodiratime")) fl |= MS_NODIRATIME;
+        else if (!strcmp(t, "relatime")) fl |= MS_RELATIME;
+        else if (!strcmp(t, "seclabel")) ;
+        else { size_t l = strlen(data); snprintf(data + l, sizeof data - l, "%s%s", l ? "," : "", t); }
+    }
+    return mount(cs_dev, cs_mnt, cs_fstype, fl, data);
+}
+static int cs_write(const char *dir, const char *name, const char *val) {
+    char p[900];
+    snprintf(p, sizeof p, "%s/%s", dir, name);
+    int fd = open(p, O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    ssize_t w = write(fd, val, strlen(val));
+    int e = errno;
+    close(fd);
+    errno = e;
+    return w < 0 ? -1 : 0;
+}
+static int cs_read(const char *path, char *out, size_t n) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) { out[0] = 0; return -1; }
+    ssize_t r = read(fd, out, n - 1);
+    close(fd);
+    out[r > 0 ? r : 0] = 0;
+    out[strcspn(out, "\n")] = 0;
+    return 0;
+}
+/* The gadget that is bound to a controller, its configuration, and the
+ * functions linked in it, oldest first (configfs lists the newest first). */
+static int cs_find_gadget(void) {
+    DIR *d = opendir(opt_gadget_root);
+    if (!d) return -1;
+    struct dirent *e;
+    cs_gadget[0] = 0;
+    while ((e = readdir(d))) {
+        char p[900], u[128];
+        if (e->d_name[0] == '.') continue;
+        snprintf(p, sizeof p, "%s/%s/UDC", opt_gadget_root, e->d_name);
+        if (cs_read(p, u, sizeof u) || !u[0]) continue;
+        snprintf(cs_gadget, sizeof cs_gadget, "%s/%s", opt_gadget_root, e->d_name);
+        snprintf(cs_udc, sizeof cs_udc, "%s", u);
+        break;
+    }
+    closedir(d);
+    if (!cs_gadget[0]) return -1;
+    char p[800];
+    snprintf(p, sizeof p, "%s/configs", cs_gadget);
+    if (!(d = opendir(p))) return -1;
+    cs_config[0] = 0;
+    while ((e = readdir(d))) if (e->d_name[0] != '.') { snprintf(cs_config, sizeof cs_config, "%s/%s", p, e->d_name); break; }
+    closedir(d);
+    if (!cs_config[0] || !(d = opendir(cs_config))) return -1;
+    char names[24][128];
+    int n = 0;
+    while ((e = readdir(d)) && n < 24) {
+        char q[900]; struct stat st;
+        snprintf(q, sizeof q, "%s/%s", cs_config, e->d_name);
+        if (e->d_name[0] == '.' || lstat(q, &st) || !S_ISLNK(st.st_mode)) continue;
+        snprintf(names[n++], sizeof names[0], "%s", e->d_name);
+    }
+    closedir(d);
+    cs_nlinks = n;
+    for (int i = 0; i < n; i++) {
+        char q[900], tg[512];
+        snprintf(cs_links[i], sizeof cs_links[0], "%s", names[n - 1 - i]);
+        snprintf(q, sizeof q, "%s/%s", cs_config, cs_links[i]);
+        ssize_t l = readlink(q, tg, sizeof tg - 1);
+        tg[l > 0 ? l : 0] = 0;
+        const char *fn = strrchr(tg, '/') ? strrchr(tg, '/') + 1 : tg;   /* absolute: configfs resolves from the caller's directory */
+        snprintf(cs_targets[i], sizeof cs_targets[0], "%s/functions/%s", cs_gadget, *fn ? fn : cs_links[i]);
+    }
+    return 0;
+}
+/* Links the functions again: the old ones in their old order, the drive (if
+ * with) before the network function, or last. */
+static void cs_relink(int with_drive) {
+    char p[900], t[900];
+    cs_write(cs_gadget, "UDC", "\n");
+    for (int i = 0; i < cs_nlinks; i++) { snprintf(p, sizeof p, "%s/%s", cs_config, cs_links[i]); unlink(p); }
+    snprintf(p, sizeof p, "%s/mass_storage.sd", cs_config); unlink(p);
+    int put = !with_drive;
+    for (int i = 0; i <= cs_nlinks; i++) {
+        const char *fn = i < cs_nlinks ? strrchr(cs_targets[i], '/') + 1 : "";
+        if (!put && (i == cs_nlinks || !strncmp(fn, "ncm", 3))) {
+            snprintf(t, sizeof t, "%s/functions/mass_storage.sd", cs_gadget);
+            snprintf(p, sizeof p, "%s/mass_storage.sd", cs_config);
+            if (symlink(t, p)) logf_("card: linking the drive: %s", strerror(errno));
+            put = 1;
+        }
+        if (i == cs_nlinks) break;
+        snprintf(p, sizeof p, "%s/%s", cs_config, cs_links[i]);
+        if (symlink(cs_targets[i], p)) logf_("card: linking %s: %s", cs_links[i], strerror(errno));
+    }
+    cs_write(cs_gadget, "UDC", cs_udc);
+}
+static void cs_state_file(int on) {
+    if (!on) { unlink("/run/sampleboot/card-lent"); return; }
+    FILE *f = fopen("/run/sampleboot/card-lent", "w");
+    if (!f) return;
+    fprintf(f, "%s\n%s\n%s\n", cs_dev, cs_mnt, cs_gadget);
+    for (int i = 0; i < cs_nlinks; i++) fprintf(f, "%s %s\n", cs_links[i], cs_targets[i]);
+    fclose(f);
+}
+
+static void cs_lend(void) {
+    cs_err[0] = 0;
+    if (cs_find_mount(opt_autorun)) { snprintf(cs_err, sizeof cs_err, "The card's file system was not found"); return; }
+    snprintf(cs_disk, sizeof cs_disk, "%s", cs_dev);               /* /dev/mmcblk1p1 -> /dev/mmcblk1 */
+    char *b = strrchr(cs_disk, '/');
+    if (b && !strncmp(b + 1, "mmcblk", 6)) { char *q = strrchr(b, 'p'); if (q && q > b + 7 && isdigit((unsigned char)q[1])) *q = 0; }
+    else if (b) { size_t l = strlen(cs_disk); while (l && isdigit((unsigned char)cs_disk[l - 1])) cs_disk[--l] = 0; }
+    if (cs_find_gadget()) { snprintf(cs_err, sizeof cs_err, "No USB connection set up on this MPC"); return; }
+    for (int i = 0; i < cs_nlinks; i++)
+        if (strstr(cs_targets[i], "/mass_storage")) { snprintf(cs_err, sizeof cs_err, "The card is already lent"); return; }
+    logf_("card: %s on %s (%s), disk %s; gadget %s, links:", cs_dev, cs_mnt, cs_fstype, cs_disk, cs_gadget);
+    for (int i = 0; i < cs_nlinks; i++) logf_("card:   %s -> %s", cs_links[i], cs_targets[i]);
+    logf_("card: lending it to the computer");
+    card_lent = 1;                                   /* from here the log waits in RAM */
+    sync();
+    if (umount2(cs_mnt, 0)) {
+        int e = errno;
+        card_lent = 0;
+        logf_("card: unmount refused: %s", strerror(e));
+        snprintf(cs_err, sizeof cs_err, e == EBUSY ? "The card is in use" : "The card could not be unmounted");
+        return;
+    }
+    char f[900];
+    snprintf(f, sizeof f, "%s/functions/mass_storage.sd", cs_gadget);
+    mkdir(f, 0755);
+    snprintf(f, sizeof f, "%s/functions/mass_storage.sd/lun.0", cs_gadget);
+    cs_write(f, "removable", "1");
+    cs_write(f, "ro", "0");
+    if (cs_write(f, "file", cs_disk)) {
+        logf_("card: lun file: %s", strerror(errno));
+        snprintf(f, sizeof f, "%s/functions/mass_storage.sd", cs_gadget); rmdir(f);
+        if (cs_mount()) logf_("card: mounting it again: %s", strerror(errno));
+        card_lent = 0;
+        snprintf(cs_err, sizeof cs_err, "The card could not be lent");
+        return;
+    }
+    cs_state_file(1);
+    cs_relink(1);
+    cs_connected = cs_ejected = 0;
+    cs_next_check = 0;
+    cs_ver++;
+}
+
+static void reload_card(void);
+/* Takes the card back: 0, or -1 while the computer still holds it. */
+static int cs_take_back(int force) {
+    char f[900];
+    snprintf(f, sizeof f, "%s/functions/mass_storage.sd/lun.0", cs_gadget);
+    if (cs_write(f, force ? "forced_eject" : "file", force ? "1" : "\n") && !force) {
+        logf_("card: the computer still holds it (%s)", strerror(errno));
+        return -1;
+    }
+    if (force) cs_write(f, "file", "\n");
+    cs_relink(0);
+    snprintf(f, sizeof f, "%s/functions/mass_storage.sd", cs_gadget);
+    if (rmdir(f)) logf_("card: removing the drive function: %s", strerror(errno));
+    cs_state_file(0);
+    int fd = open(cs_disk, O_RDONLY | O_CLOEXEC);          /* the computer may have changed it */
+    if (fd >= 0) { ioctl(fd, BLKFLSBUF, 0); ioctl(fd, BLKRRPART, 0); close(fd); }
+    double t0 = now_s();
+    int ok = 0;
+    while (now_s() - t0 < 6.0) {                             /* the system may mount it by itself */
+        if (cs_mounted()) { ok = 1; break; }
+        if (now_s() - t0 > 1.0 && access(cs_dev, F_OK) == 0 && cs_mount() == 0) { ok = 1; break; }
+        usleep(200000);
+    }
+    card_lent = 0;
+    logf_("card: back on the MPC%s", ok ? "" : ", but it could not be mounted again");
+    if (ok) reload_card();
+    cs_ver++;
+    return 0;
+}
+/* While lent: is the computer there, has it ejected the drive? */
+static void cs_poll(void) {
+    double t = now_s();
+    if (t < cs_next_check) return;
+    cs_next_check = t + 0.5;
+    char p[900], v[256];
+    snprintf(p, sizeof p, "/sys/class/udc/%s/state", cs_udc);
+    cs_read(p, v, sizeof v);
+    int con = !strcmp(v, "configured");
+    snprintf(p, sizeof p, "%s/functions/mass_storage.sd/lun.0/file", cs_gadget);
+    cs_read(p, v, sizeof v);
+    int ej = !v[0];
+    if (con != cs_connected || ej != cs_ejected) { cs_connected = con; cs_ejected = ej; cs_ver++; }
+}
+
+static void draw_card_screen(void) {
+    for (int k = 0; k < W * H; k++) fb[k] = th.list_bg;
+    draw_bar_keys(0);
+    text(&FONT_NAME, 14, 28, "SD card on the computer", th.top_title);
+    int cy = (BAR_TOP_H + BAR_BOT_Y) / 2;
+    /* a card, drawn */
+    int x0 = W / 2 - 20, y0 = cy - 46;
+    fill(x0, y0, 40, 50, th.list_info, 255);
+    fill(x0 + 2, y0 + 2, 36, 46, th.list_bg, 255);
+    for (int i = 0; i < 4; i++) fill(x0 + 7 + i * 7, y0 + 6, 4, 10, th.list_info, 255);
+    const char *l1 = cs_ejected ? "Ejected: taking it back\xe2\x80\xa6"
+                   : cs_connected ? "Open it on the computer" : "Connect the USB cable";
+    const char *l2 = cs_ejected ? "" : cs_connected ? "When done, eject it there" : "to the computer";
+    text_center(&FONT_LABEL, W / 2, cy + 26, l1, W - 20, th.list_text);
+    text_center(&FONT_SMALL, W / 2, cy + 44, l2, W - 20, th.list_info);
+    fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, 255);
+    fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
+    text_center(&FONT_LABEL, W / 2, H - 25, "Push to take the card back", W - 20, th.bot_name);
+    text_center(&FONT_SMALL, W / 2, H - 8, "eject it on the computer first   \xc2\xb7   SHIFT + push: now", W - 16, th.bot_info);
+}
+
+/* The card is back: read it again, as at start (a computer may have added,
+ * changed or removed systems, themes and settings). */
+static void reload_card(void) {
+    for (int j = 0; j < n_pool; j++) if (pool[j].pix) {
+        for (int i = 0; i < n_entries; i++) if (entries[i].pix == pool[j].pix) entries[i].pix = NULL;
+        free(pool[j].pix); pool[j].pix = NULL;
+    }
+    for (int i = 0; i < n_entries; i++) if (entries[i].pix) free(entries[i].pix);
+    memset(entries, 0, sizeof entries);
+    n_entries = 0;
+    scan_entries();
+    memcpy(pool, entries, sizeof(entry_t) * (size_t)n_entries);
+    n_pool = n_entries;
+    n_fav_ids = 0;
+    read_menu_state();
+    for (int j = 0; j < n_pool; j++)
+        for (int k = 0; k < n_fav_ids; k++) if (!strcmp(pool[j].id, fav_ids[k])) pool[j].fav = 1;
+    if (fav_only && !n_favs()) fav_only = 0;
+    th = th_default; read_theme(); th_saved = th;
+    char v[32];
+    conf_get("TIMEOUT", v, sizeof v); if (v[0]) opt_timeout = atoi(v);
+    conf_get("TIMEOUT_BROWSE", v, sizeof v); if (v[0]) opt_timeout_browse = atoi(v);
+    conf_get("BEEP", v, sizeof v); if (v[0]) opt_beep = atoi(v);
+    read_options();
+    logf_("card read again: %d systems", n_pool - 1);
+}
+
 /* The top bar of the options: Back, the page's name with a dash for each
  * page under it (the middle button switches), and the version. */
 static void draw_options_bar(void) {
@@ -1526,6 +1872,7 @@ static void draw_options(void) {
     fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
     text_center(&FONT_LABEL, W / 2, H - 25, op_help[op_sel], W - 20, th.bot_name);
     text_center(&FONT_SMALL, W / 2, H - 8, op_edit ? "turn to change   \xc2\xb7   push to keep"
+                                         : op_sel == OP_CARD ? "turn to choose   \xc2\xb7   push to lend it"
                                                    : "turn to choose   \xc2\xb7   push to change", W - 16, th.bot_info);
     draw_options_bar();
 }
@@ -1549,6 +1896,7 @@ static void op_save(void) {
 
 static void draw_menu(int sel, int countdown) {
     char buf[160];
+    if (card_lent) { draw_card_screen(); return; }
     if (op_open) { draw_options(); return; }
     if (kp_open) { draw_keypad(sel, countdown); return; }
     if (!n_entries) {                             /* the filter leaves nothing */
@@ -1628,6 +1976,17 @@ static void draw_col_preview(void) {
         draw_menu(sel, 10);
         if (marked >= 0) entries[marked].fav = 0;
     } else if (!strncmp(k, "SHIFT", 5)) { view_mode = VIEW_CAROUSEL; shift_held = 1; draw_menu(sel, 10); }
+    else if (!strcmp(k, "SPLASH_BEAM")) {         /* the splash half drawn, with its scan line */
+        static uint32_t *img;
+        if (!img) {
+            char path[1100];
+            snprintf(path, sizeof path, "%s/sampleboot/splash-%s.png", opt_autorun,
+                     strcmp(opt_splash, "off") && !strchr(opt_splash, '/') ? opt_splash : "dark");
+            img = load_image(path);
+        }
+        if (img) splash_frame_bands(img, H * 15 / SPLASH_BANDS, 255);
+        else for (int i = 0; i < W * H; i++) fb[i] = 0;
+    }
     else if (!strncmp(k, "KEYPAD", 6)) {
         char t[sizeof kp_text]; int pd = kp_pend, pi = kp_pend_i, hk = kp_hit;
         memcpy(t, kp_text, sizeof t);
@@ -1970,6 +2329,23 @@ static void present_rows(int y0, int y1) {
 /* One frame of the splash: the first `rows` lines of the image, the rest in
  * its background colour, and a 2-line "beam" at the edge, as an old CRT
  * drawing the picture. */
+#define SPLASH_FADE 0.15    /* seconds the scan line takes to fade, once the logo is whole */
+/* bands: the logo appears in steps, with a glowing scan line (SPLASH_BEAM) at
+ * the edge, which fades out at the bottom. */
+static void splash_frame_bands(const uint32_t *img, int rows, int beam_a) {
+    uint32_t bg = img[0];
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) fb[y * W + x] = y < rows ? img[y * W + x] : bg;
+    if (beam_a <= 0) return;
+    int y0 = rows < H - 3 ? rows : H - 3;
+    for (int d = -12; d <= 14; d++) {
+        int y = y0 + d;
+        if (y < 0 || y >= H) continue;
+        int a = d >= 0 && d < 3 ? 255 : (int)(150.0 * exp(-(double)((d < 0 ? -d : d - 2) * (d < 0 ? -d : d - 2)) / 32.0));
+        a = a * beam_a / 255;
+        for (int x = 0; x < W; x++) blend_px(x, y, th.splash_beam, a);
+    }
+}
 static void splash_frame(const uint32_t *img, int rows) {
     uint32_t bg = img[0];
     int lum = ((bg >> 16 & 255) * 3 + (bg >> 8 & 255) * 6 + (bg & 255)) / 10;
@@ -1990,20 +2366,30 @@ static void splash(int midi, int pwr) {
     if (!is_file(path, NULL)) { logf_("splash: %s not found", path); return; }
     uint32_t *img = load_image(path);
     if (!img) return;
-    double t0 = now_s(), total = opt_splash_time > SPLASH_REVEAL ? opt_splash_time : SPLASH_REVEAL;
-    int frames = 0, skipped = 0, shown = -1;
+    double reveal_end = SPLASH_REVEAL + (opt_splash_bands ? SPLASH_FADE : 0);
+    double t0 = now_s(), total = opt_splash_time > reveal_end ? opt_splash_time : reveal_end;
+    int frames = 0, skipped = 0, shown = -1, shown_a = -1;
     for (;;) {
         double t = now_s() - t0;
-        int rows = t >= SPLASH_REVEAL ? H : (int)(t / SPLASH_REVEAL * H);
-        if (rows != shown) {
-            splash_frame(img, rows);
-            /* Only the band drawn since the last frame changed, with the beam
-             * below it (the old beam is under the new band). */
-            if (shown < 0) present(); else present_rows(shown, rows + 2);
-            frames++; shown = rows;
+        int rows, a = 0;
+        if (opt_splash_bands) {
+            int step = t >= SPLASH_REVEAL ? SPLASH_BANDS : (int)(t / SPLASH_REVEAL * SPLASH_BANDS);
+            rows = H * step / SPLASH_BANDS;
+            a = t < SPLASH_REVEAL ? 255 : t < reveal_end ? (int)(255 * (1 - (t - SPLASH_REVEAL) / SPLASH_FADE)) : 0;
+            if (a < 0) a = 0;
+            if (rows != shown || a != shown_a) { splash_frame_bands(img, rows, a); present(); frames++; shown = rows; shown_a = a; }
+        } else {
+            rows = t >= SPLASH_REVEAL ? H : (int)(t / SPLASH_REVEAL * H);
+            if (rows != shown) {
+                splash_frame(img, rows);
+                /* Only the band drawn since the last frame changed, with the beam
+                 * below it (the old beam is under the new band). */
+                if (shown < 0) present(); else present_rows(shown, rows + 2);
+                frames++; shown = rows;
+            }
         }
         if (t >= total) break;
-        int wait = rows < H ? 15 : (int)((total - t) * 1000) + 1;
+        int wait = t < reveal_end ? 15 : (int)((total - t) * 1000) + 1;
         struct pollfd p[2]; int np = 0;
         if (midi >= 0) { p[np].fd = midi; p[np].events = POLLIN; np++; }
         if (pwr >= 0) { p[np].fd = pwr; p[np].events = POLLIN; np++; }
@@ -2703,6 +3089,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--fb")) opt_fb = v;
         else if (!strcmp(a, "--dri")) opt_dri = v;
         else if (!strcmp(a, "--rotate")) opt_rotate = v;
+        else if (!strcmp(a, "--log")) opt_log = v;
+        else if (!strcmp(a, "--gadget-root")) opt_gadget_root = v;
+        else if (!strcmp(a, "--mounts")) opt_mounts = v;
         else if (!strcmp(a, "--cards")) opt_cards = v;
         else if (!strcmp(a, "--snd")) opt_snd = v;
         else if (!strcmp(a, "--input-class")) opt_input_class = v;
@@ -2767,6 +3156,12 @@ int main(int argc, char **argv) {
         op_open = 1; op_sel = 0; draw_menu(0, -1); snprintf(p, sizeof p, "%s/options.ppm", render_dir); save_ppm(p);
         op_sel = OP_BEEP; op_edit = 1; draw_menu(0, -1); snprintf(p, sizeof p, "%s/options_edit.ppm", render_dir); save_ppm(p);
         op_sel = OP_HISTORY; op_edit = 0; draw_menu(0, -1); snprintf(p, sizeof p, "%s/options_end.ppm", render_dir); save_ppm(p);
+        op_sel = OP_CARD; draw_menu(0, -1); snprintf(p, sizeof p, "%s/options_card.ppm", render_dir); save_ppm(p);
+        card_lent = 1; cs_connected = 0; draw_menu(0, -1); snprintf(p, sizeof p, "%s/card_nousb.ppm", render_dir); save_ppm(p);
+        cs_connected = 1; draw_menu(0, -1); snprintf(p, sizeof p, "%s/card_lent.ppm", render_dir); save_ppm(p);
+        toast("Eject it on the computer first", "or SHIFT + push to take it now"); draw_menu(0, -1); draw_toast();
+        snprintf(p, sizeof p, "%s/card_busy.ppm", render_dir); save_ppm(p);
+        card_lent = 0; toast_until = 0;
         op_page = 1; load_themes(); theme_row = theme_inuse >= 0 ? theme_inuse + theme_custom : 0;
         draw_menu(0, -1); snprintf(p, sizeof p, "%s/themes.ppm", render_dir); save_ppm(p);
         for (int r = 0; r < theme_rows(); r++) {
@@ -2777,7 +3172,7 @@ int main(int argc, char **argv) {
         }
         th = th_saved; op_page = 2; op_open = 1; col_sel = 0;
         draw_menu(0, -1); snprintf(p, sizeof p, "%s/colours.ppm", render_dir); save_ppm(p);
-        static const int show[] = {0, 8, 18, 25, 31, 32, 37, 6};
+        static const int show[] = {0, 8, 18, 25, 31, 32, 37, 6, 41};
         for (unsigned j = 0; j < sizeof show / sizeof show[0]; j++) {
             col_sel = show[j]; col_edit = 1; col_strip_until = 1e18; col_menu_sel = 3;
             draw_menu(0, -1); snprintf(p, sizeof p, "%s/colours_edit_%d.ppm", render_dir, show[j]); save_ppm(p);
@@ -2785,7 +3180,7 @@ int main(int argc, char **argv) {
         op_open = 0; fav_only = 1; rebuild_view(""); view_mode = VIEW_LIST; draw_menu(0, 10);
         snprintf(p, sizeof p, "%s/fav_only_list.ppm", render_dir); save_ppm(p);
         fav_only = 0; rebuild_view(""); view_mode = VIEW_CAROUSEL;
-        draw_menu(0, 10); toast("No favourites yet", "SHIFT + left button adds one"); draw_toast();
+        draw_menu(0, 10); toast("No favourites yet", "SHIFT + B1 adds one"); draw_toast();
         snprintf(p, sizeof p, "%s/toast.ppm", render_dir); save_ppm(p); op_open = 1;
         for (int i = 0; i < n_entries; i++) entries[i].fav = 0;
         col_sel = 32; col_edit = 1; col_menu_sel = 1; draw_menu(0, -1);
@@ -2799,6 +3194,8 @@ int main(int argc, char **argv) {
             if (!img) continue;
             splash_frame(img, H); snprintf(p, sizeof p, "%s/splash_%s.ppm", render_dir, styles[s]); save_ppm(p);
             splash_frame(img, H / 2); snprintf(p, sizeof p, "%s/splash_%s_half.ppm", render_dir, styles[s]); save_ppm(p);
+            splash_frame_bands(img, H * 15 / SPLASH_BANDS, 255); snprintf(p, sizeof p, "%s/splash_%s_bands.ppm", render_dir, styles[s]); save_ppm(p);
+            splash_frame_bands(img, H, 128); snprintf(p, sizeof p, "%s/splash_%s_fade.ppm", render_dir, styles[s]); save_ppm(p);
             free(img);
         }
         return 0;
@@ -2862,14 +3259,14 @@ int main(int argc, char **argv) {
         int has = n_entries > 0;
         int knobs = t < knobs_until, favs = fav_only * 2 + (has && entries[sel].fav);
         shift_sel_fav = has && entries[sel].fav;
-        static int shown_n = -1, shown_kp = -1, shown_toast = 0;
+        static int shown_n = -1, shown_kp = -1, shown_toast = 0, shown_cs = -1;
         if (sel != shown_sel || cd != shown_cd || fw_done != shown_fw || confirm != shown_confirm ||
             shift_held != shown_shift || view_mode != shown_view || sort_mode != shown_sort ||
             knobs != shown_knobs || favs != shown_favs || n_entries != shown_n || kp_ver + op_ver * 100000 != shown_kp ||
-            (t < toast_until) != shown_toast) {
+            (t < toast_until) != shown_toast || cs_ver != shown_cs) {
             if (confirm) draw_confirm(sel, cd); else draw_menu(sel, cd);
-            shown_toast = t < toast_until;
-            if (shown_toast && !confirm && !op_open) draw_toast();
+            shown_toast = t < toast_until; shown_cs = cs_ver;
+            if (shown_toast && !confirm) draw_toast();
             present();
             shown_sel = sel; shown_cd = cd; shown_fw = fw_done; shown_confirm = confirm;
             shown_shift = shift_held; shown_view = view_mode; shown_sort = sort_mode;
@@ -2913,6 +3310,24 @@ int main(int argc, char **argv) {
             knobs_until = 0;
             logf_("options open");
             m_opts = 0;
+        }
+        if (card_lent) {                                   /* the card on a computer */
+            char id[256];
+            snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
+            cs_poll();
+            int back = 0;
+            if (m_opts) back = cs_take_back(1) == 0;       /* SHIFT + push: now */
+            else if (cs_ejected) back = cs_take_back(0) == 0;
+            else if (push && cs_take_back(0)) toast("Eject it on the computer first", "or SHIFT + push to take it now");
+            else if (push) back = 1;
+            if (back) { sel = rebuild_view(id); op_ver++; }
+            last_input = now_s(); browsed = 1;
+            continue;
+        }
+        if (op_open && op_page == 0 && push && !op_edit && op_sel == OP_CARD) {   /* lend the card */
+            cs_lend();
+            if (cs_err[0]) { toast("The card can't be lent", cs_err); logf_("card: %s", cs_err); }
+            push = 0;
         }
         if (op_open && m_plain == 2) {                    /* the middle button: the next page */
             if (op_page == 1) th = th_saved;               /* a theme tried, not chosen */
@@ -2966,7 +3381,7 @@ int main(int argc, char **argv) {
             char id[256];
             snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
             if (!fav_only && !n_favs()) {                  /* none yet: nothing to show */
-                toast("No favourites yet", "SHIFT + left button adds one");
+                toast("No favourites yet", "SHIFT + B1 adds one");
                 logf_("favourites only: there are none");
             } else {
                 fav_only = !fav_only;
@@ -3019,6 +3434,7 @@ int main(int argc, char **argv) {
         if (steps || push) last_input = now_s();
         if (steps && n_entries) { sel = ((sel + steps) % n_entries + n_entries) % n_entries; browsed = 1; }   /* carousel wraps */
     }
+    if (card_lent) cs_take_back(1);                 /* never leave with the card lent */
     audio_end();
     if (poweroff) {
         if (midi >= 0) close(midi);

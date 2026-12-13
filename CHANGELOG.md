@@ -56,6 +56,19 @@
   a knob turns. Another push keeps it and writes it into `sampleboot.conf`;
   the middle or left button above the screen leaves it as it was.
   (1.1.0-dev15)
+- **SD card on a computer.** In the options, "SD card on a computer" lends
+  the card to a computer over the USB cable, as a drive, beside what the
+  cable already carries (audio, MIDI, networking): systems, themes and
+  settings can be added or changed without taking the card out. It comes
+  back when the computer ejects it (a push takes it back once ejected,
+  SHIFT + push at once), and the menu reads the card again. While the menu
+  runs, nothing keeps a file open on the card: the log is opened for each
+  line, and kept in RAM while the card is lent. (1.1.0-dev18)
+- **New splash animation.** The logo appears in bands under a glowing scan
+  line that fades out at the bottom, as on sampleboot.com. `SPLASH_STYLE`
+  (`bands`, or `lines` for the 1.0 animation) and the scan line's colour
+  `SPLASH_BEAM` (a theme colour) are in the options too. (1.1.0-dev19)
+- "No favourites yet" now names the button: SHIFT + B1. (1.1.0-dev18)
 - Favourites only shows only the favourites: the stock firmware too only if
   it is one. With no favourites, SHIFT + middle shows "No favourites yet"
   and keeps all the systems; removing the last favourite while only

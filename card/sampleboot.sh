@@ -14,6 +14,7 @@
 # 3. if no app is running GRACE seconds later, starts the stock app.
 
 DIR=${1:?}
+cd / || exit 1      # no working directory on the card: it can be lent to a computer
 B="$DIR/sampleboot"
 MODS="$DIR/mods"
 RUN=/run/sampleboot
@@ -23,6 +24,7 @@ BEEP=100            # countdown beeps in the last 5 seconds: level 1-100 (scaled
 GRACE=60            # seconds a mod gets to start before falling back to stock
 ROOT_FILES="mpcqol.conf"   # files OSes keep at the card root and read from "the folder above their own"
 SPLASH=dark         # splash screen: dark, light, off, or <name> for splash-<name>.png
+SPLASH_STYLE=bands  # splash animation: bands (with a scan line) or lines (read by sampleboot-ui)
 SPLASH_TIME=2       # seconds it stays on screen
 BOOT_HISTORY=10     # boots kept in boot-history.log (0 = none)
 ROTATE=auto         # screen rotation on DRM/KMS (firmware 1.4): auto, 0, 90, 180, 270
@@ -92,10 +94,17 @@ sleep 1
 killall "MPC Sample" 2>/dev/null
 { echo 1 > /sys/class/graphics/fb0/blank; echo 0 > /sys/class/graphics/fb0/blank; } 2>/dev/null
 
+# While the menu runs, nothing keeps a file open on the card, so the options
+# can lend it to a computer: this shell's output goes to RAM, and the UI opens
+# the log for each line it writes (or keeps the lines while the card is lent).
+exec >> "$RUN/menu-output.log" 2>&1
 id=$("$RUN/sampleboot-ui" --autorun "$DIR" --last "$last" --timeout "$TIMEOUT" \
     --timeout-browse "$TIMEOUT_BROWSE" --beep "$BEEP" \
-    --splash "$SPLASH" --splash-time "$SPLASH_TIME" --rotate "$ROTATE")
+    --splash "$SPLASH" --splash-time "$SPLASH_TIME" --rotate "$ROTATE" --log "$LOG")
 rc=$?
+cat "$RUN/menu-output.log" >> "$LOG" 2>/dev/null
+rm -f "$RUN/menu-output.log"
+exec >> "$LOG" 2>&1
 [ $rc -eq 0 ] && [ -n "$id" ] || { log "sampleboot-ui failed (exit $rc)"; stock; }
 # The options on the MPC may have changed sampleboot.conf (GRACE among them)
 [ -f "$B/sampleboot.conf" ] && . "$B/sampleboot.conf"
