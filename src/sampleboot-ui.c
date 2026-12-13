@@ -57,7 +57,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev16"
+#define VERSION "1.1.0-dev17"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -210,6 +210,15 @@ typedef struct {
 static entry_t pool[MAX_ENTRIES], entries[MAX_ENTRIES];
 static int n_pool, n_entries;
 static int fav_only;                       /* SHIFT + middle: show only the favourites */
+/* A short message over the menu for a while: two lines. */
+static char toast_l1[80], toast_l2[80];
+static double toast_until;
+static int n_favs(void) { int n = 0; for (int j = 0; j < n_pool; j++) n += pool[j].fav; return n; }
+static void toast(const char *l1, const char *l2) {
+    snprintf(toast_l1, sizeof toast_l1, "%s", l1);
+    snprintf(toast_l2, sizeof toast_l2, "%s", l2);
+    toast_until = now_s() + 2.5;
+}
 static char fav_ids[MAX_ENTRIES][256];     /* favourites read from menu.state */
 static int n_fav_ids;
 
@@ -366,7 +375,7 @@ static int rebuild_view(const char *keep_id) {
             if (!strcmp(entries[i].id, pool[j].id)) { pool[j].pix = entries[i].pix; pool[j].loaded = entries[i].loaded; }
     n_entries = 0;
     for (int j = 0; j < n_pool; j++)
-        if ((j == 0 || !fav_only || pool[j].fav) && pool_matches(j, name_filter)) entries[n_entries++] = pool[j];
+        if ((!fav_only || pool[j].fav) && pool_matches(j, name_filter)) entries[n_entries++] = pool[j];
     sort_entries();
     for (int i = 0; i < n_entries; i++) if (!strcmp(entries[i].id, keep_id)) return i;
     return 0;
@@ -1583,6 +1592,14 @@ static void draw_confirm(int sel, int left) {
     text_center(&FONT_SMALL, W / 2, y0 + 116, buf, w - 12, th.pop_info);
 }
 
+static void draw_toast(void) {
+    int x0 = 34, w = W - 68, h = 64, y0 = (BAR_TOP_H + BAR_BOT_Y - h) / 2;
+    fill(x0, y0, w, h, th.pop_border, 255);
+    fill(x0 + 2, y0 + 2, w - 4, h - 4, th.pop_bg, 255);
+    text_center(&FONT_LABEL, W / 2, y0 + 27, toast_l1, w - 16, th.pop_title);
+    text_center(&FONT_SMALL, W / 2, y0 + 47, toast_l2, w - 12, th.pop_text);
+}
+
 static void draw_message(const char *msg) {
     for (int i = 0; i < W * H; i++) fb[i] = th.off_bg;
     text_center(&FONT_NAME, W / 2, H / 2 + 6, msg, W - 24, th.off_text);
@@ -2709,6 +2726,7 @@ int main(int argc, char **argv) {
     n_pool = n_entries;
     for (int j = 0; j < n_pool; j++)
         for (int k = 0; k < n_fav_ids; k++) if (!strcmp(pool[j].id, fav_ids[k])) pool[j].fav = 1;
+    if (fav_only && !n_favs()) fav_only = 0;      /* favourites only, and none: all */
     rebuild_view("");
     load_shift_png();
     read_options();
@@ -2764,6 +2782,11 @@ int main(int argc, char **argv) {
             col_sel = show[j]; col_edit = 1; col_strip_until = 1e18; col_menu_sel = 3;
             draw_menu(0, -1); snprintf(p, sizeof p, "%s/colours_edit_%d.ppm", render_dir, show[j]); save_ppm(p);
         }
+        op_open = 0; fav_only = 1; rebuild_view(""); view_mode = VIEW_LIST; draw_menu(0, 10);
+        snprintf(p, sizeof p, "%s/fav_only_list.ppm", render_dir); save_ppm(p);
+        fav_only = 0; rebuild_view(""); view_mode = VIEW_CAROUSEL;
+        draw_menu(0, 10); toast("No favourites yet", "SHIFT + left button adds one"); draw_toast();
+        snprintf(p, sizeof p, "%s/toast.ppm", render_dir); save_ppm(p); op_open = 1;
         for (int i = 0; i < n_entries; i++) entries[i].fav = 0;
         col_sel = 32; col_edit = 1; col_menu_sel = 1; draw_menu(0, -1);
         snprintf(p, sizeof p, "%s/colours_edit_star_nofav.ppm", render_dir); save_ppm(p);
@@ -2839,11 +2862,14 @@ int main(int argc, char **argv) {
         int has = n_entries > 0;
         int knobs = t < knobs_until, favs = fav_only * 2 + (has && entries[sel].fav);
         shift_sel_fav = has && entries[sel].fav;
-        static int shown_n = -1, shown_kp = -1;
+        static int shown_n = -1, shown_kp = -1, shown_toast = 0;
         if (sel != shown_sel || cd != shown_cd || fw_done != shown_fw || confirm != shown_confirm ||
             shift_held != shown_shift || view_mode != shown_view || sort_mode != shown_sort ||
-            knobs != shown_knobs || favs != shown_favs || n_entries != shown_n || kp_ver + op_ver * 100000 != shown_kp) {
+            knobs != shown_knobs || favs != shown_favs || n_entries != shown_n || kp_ver + op_ver * 100000 != shown_kp ||
+            (t < toast_until) != shown_toast) {
             if (confirm) draw_confirm(sel, cd); else draw_menu(sel, cd);
+            shown_toast = t < toast_until;
+            if (shown_toast && !confirm && !op_open) draw_toast();
             present();
             shown_sel = sel; shown_cd = cd; shown_fw = fw_done; shown_confirm = confirm;
             shown_shift = shift_held; shown_view = view_mode; shown_sort = sort_mode;
@@ -2939,15 +2965,26 @@ int main(int argc, char **argv) {
         } else if (m_button == 2) {                        /* SHIFT + middle: favourites only, or all */
             char id[256];
             snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
-            fav_only = !fav_only;
-            sel = rebuild_view(id);
-            logf_("showing %s (%d entries)", fav_only ? "favourites only" : "all systems", n_entries);
-            write_menu_state(); last_input = now_s(); browsed = 1;
+            if (!fav_only && !n_favs()) {                  /* none yet: nothing to show */
+                toast("No favourites yet", "SHIFT + left button adds one");
+                logf_("favourites only: there are none");
+            } else {
+                fav_only = !fav_only;
+                sel = rebuild_view(id);
+                logf_("showing %s (%d entries)", fav_only ? "favourites only" : "all systems", n_entries);
+                write_menu_state();
+            }
+            last_input = now_s(); browsed = 1;
         } else if (m_button == 1 && n_entries) {           /* SHIFT + left: favourite or not */
             char id[256];
             snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
             for (int j = 0; j < n_pool; j++)
                 if (!strcmp(pool[j].id, id)) { pool[j].fav = !pool[j].fav; logf_("%s: %s", id, pool[j].fav ? "favourite" : "no longer a favourite"); }
+            if (fav_only && !n_favs()) {                   /* the last one gone: all again */
+                fav_only = 0;
+                toast("No favourites left", "Showing all the systems");
+                logf_("no favourites left, showing all systems");
+            }
             sel = rebuild_view(id);
             write_menu_state(); last_input = now_s(); browsed = 1;
         }

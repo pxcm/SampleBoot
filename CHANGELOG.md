@@ -56,6 +56,10 @@
   a knob turns. Another push keeps it and writes it into `sampleboot.conf`;
   the middle or left button above the screen leaves it as it was.
   (1.1.0-dev15)
+- Favourites only shows only the favourites: the stock firmware too only if
+  it is one. With no favourites, SHIFT + middle shows "No favourites yet"
+  and keeps all the systems; removing the last favourite while only
+  favourites are shown goes back to all of them. (1.1.0-dev17)
 - Colours: the favourite star's preview always shows a star on a row not
   chosen (with no favourites, one is marked for the preview only), and K2
   no longer brings up the sort strip over the bottom bar's preview.
