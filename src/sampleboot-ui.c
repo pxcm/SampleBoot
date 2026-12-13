@@ -59,7 +59,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev21"
+#define VERSION "1.1.0-dev22"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -1573,8 +1573,17 @@ static int cs_mounted(void) {
     fclose(f);
     return yes;
 }
+/* The mount point, made again if the system took it away with the mount. */
+static void cs_mkdirs(const char *path) {
+    char p[512];
+    snprintf(p, sizeof p, "%s", path);
+    for (char *s = p + 1; *s; s++) if (*s == '/') { *s = 0; mkdir(p, 0755); *s = '/'; }
+    mkdir(p, 0755);
+}
 /* mount(2) takes the flags apart from the file system's own options. */
 static int cs_mount(void) {
+    struct stat st;
+    if (stat(cs_mnt, &st)) { cs_mkdirs(cs_mnt); logf_("card: the mount point was gone, made again: %s", stat(cs_mnt, &st) ? strerror(errno) : "ok"); }
     unsigned long fl = 0;
     char data[512] = "", o[512];
     snprintf(o, sizeof o, "%s", cs_opts);
@@ -1608,6 +1617,8 @@ static int cs_mount(void) {
         int st = pclose(p);
         if (st == 0 || cs_mounted()) return 0;
     }
+    if (access(cs_dev, F_OK)) snprintf(cs_err, sizeof cs_err, "%s is missing", cs_dev);
+    else snprintf(cs_err, sizeof cs_err, "mount: %s", strerror(e));
     errno = e;
     return -1;
 }
@@ -1721,6 +1732,16 @@ static void cs_lend(void) {
     logf_("card: %s on %s (%s), disk %s; gadget %s, links:", cs_dev, cs_mnt, cs_fstype, cs_disk, cs_gadget);
     for (int i = 0; i < cs_nlinks; i++) logf_("card:   %s -> %s", cs_links[i], cs_targets[i]);
     cs_log_mounts();
+    {   /* the system's disk service, for later: its name on D-Bus */
+        FILE *b = popen("busctl --no-pager --no-legend list 2>&1 | grep -i -E 'disk|storage|media|mount' | cut -c1-120", "r");
+        char out[200];
+        if (b) { while (fgets(out, sizeof out, b)) { out[strcspn(out, "\n")] = 0; logf_("card: bus: %s", out); } pclose(b); }
+        struct stat st;
+        char par[512];
+        snprintf(par, sizeof par, "%s", cs_mnt);
+        if (strrchr(par, '/')) *strrchr(par, '/') = 0;
+        if (!stat(par, &st)) logf_("card: mount point's folder %s: mode %o", par, (unsigned)(st.st_mode & 07777));
+    }
     logf_("card: lending it to the computer");
     sync();
     card_lent = 1;                                   /* from here the log waits in RAM */
@@ -1820,10 +1841,12 @@ static void draw_card_lost(void) {
     text(&FONT_NAME, 14, 28, "SD card", th.top_title);
     int cy = (BAR_TOP_H + BAR_BOT_Y) / 2;
     text_center(&FONT_LABEL, W / 2, cy - 8, "The card could not be read again", W - 20, th.list_text);
-    text_center(&FONT_SMALL, W / 2, cy + 14, "Switch the MPC off and on", W - 20, th.list_info);
+    text_center(&FONT_SMALL, W / 2, cy + 14, cs_err, W - 20, th.list_info);
+    text_center(&FONT_SMALL, W / 2, cy + 32, "Push to try again, or switch the MPC off and on", W - 20, th.list_info);
     fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, 255);
     fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
-    text_center(&FONT_SMALL, W / 2, H - 20, "POWER: switch off", W - 16, th.bot_info);
+    text_center(&FONT_LABEL, W / 2, H - 25, "Push to try again", W - 20, th.bot_name);
+    text_center(&FONT_SMALL, W / 2, H - 8, "POWER: switch off", W - 16, th.bot_info);
 }
 static void draw_card_screen(void) {
     for (int k = 0; k < W * H; k++) fb[k] = th.list_bg;
@@ -3362,7 +3385,21 @@ int main(int argc, char **argv) {
             logf_("options open");
             m_opts = 0;
         }
-        if (cs_lost) { last_input = now_s(); browsed = 1; continue; }   /* only POWER works */
+        if (cs_lost) {                                     /* only a new try, or POWER */
+            if (push) {
+                char id[256];
+                snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
+                if (cs_mounted() || cs_mount() == 0) {
+                    cs_lost = 0; cs_err[0] = 0;
+                    logf_("card: mounted again at a new try");
+                    cs_log_mounts();
+                    reload_card(); sync();
+                    sel = rebuild_view(id);
+                } else logf_("card: new try failed (%s)", cs_err);
+                cs_ver++;
+            }
+            last_input = now_s(); browsed = 1; continue;
+        }
         if (card_lent) {                                   /* the card on a computer */
             char id[256];
             snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");

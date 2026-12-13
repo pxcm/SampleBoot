@@ -64,6 +64,10 @@
   SHIFT + push at once), and the menu reads the card again. While the menu
   runs, nothing keeps a file open on the card: the log is opened for each
   line, and kept in RAM while the card is lent. (1.1.0-dev18)
+- SD card on a computer: the mount point is made again if the system took
+  it away when the card was unmounted. If the card still can't be mounted,
+  the screen shows why and a push tries again. Before lending, the log
+  notes the system's disk service, for later. (1.1.0-dev22)
 - SD card on a computer: the card is mounted again with all its options
   (the firmware's `nosymfollow` was passed to exFAT, which refused it, so
   the card stayed unmounted and the next system hung). If mounting fails,
