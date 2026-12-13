@@ -64,6 +64,11 @@
   SHIFT + push at once), and the menu reads the card again. While the menu
   runs, nothing keeps a file open on the card: the log is opened for each
   line, and kept in RAM while the card is lent. (1.1.0-dev18)
+- SD card on a computer: the card is mounted again with all its options
+  (the firmware's `nosymfollow` was passed to exFAT, which refused it, so
+  the card stayed unmounted and the next system hung). If mounting fails,
+  the system's `mount` command tries too; if the card still isn't back, the
+  screen says so and only POWER works. (1.1.0-dev21)
 - SD card on a computer: taking the card back no longer reads its
   partitions again, which left the MPC stuck on "Switching off…" later.
   The card's mounts go into the log, and the log is written to the card at

@@ -59,7 +59,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev20"
+#define VERSION "1.1.0-dev21"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -1533,6 +1533,7 @@ static char cs_links[24][128];                  /* the configuration's links, ol
 static char cs_targets[24][512];                /* the function each one points to */
 static int cs_nlinks, cs_ver, cs_connected, cs_ejected;
 static double cs_next_check;
+static int cs_lost;                             /* back from the computer but not mounted: nothing can start */
 static void cs_log_mounts(void);
 
 static void cs_unescape(char *s) {              /* /proc/mounts writes a space as \040 */
@@ -1587,10 +1588,28 @@ static int cs_mount(void) {
         else if (!strcmp(t, "noatime")) fl |= MS_NOATIME;
         else if (!strcmp(t, "nodiratime")) fl |= MS_NODIRATIME;
         else if (!strcmp(t, "relatime")) fl |= MS_RELATIME;
+        else if (!strcmp(t, "strictatime")) fl |= MS_STRICTATIME;
+        else if (!strcmp(t, "lazytime")) fl |= MS_LAZYTIME;
+        else if (!strcmp(t, "dirsync")) fl |= MS_DIRSYNC;
+        else if (!strcmp(t, "nosymfollow")) fl |= 256;      /* MS_NOSYMFOLLOW (Linux 5.10) */
         else if (!strcmp(t, "seclabel")) ;
         else { size_t l = strlen(data); snprintf(data + l, sizeof data - l, "%s%s", l ? "," : "", t); }
     }
-    return mount(cs_dev, cs_mnt, cs_fstype, fl, data);
+    if (mount(cs_dev, cs_mnt, cs_fstype, fl, data) == 0) return 0;
+    int e = errno;
+    logf_("card: mount(2) refused (%s), with flags %#lx and \"%s\"", strerror(e), fl, data);
+    /* the system's mount command reads the options itself */
+    char cmd[1500];
+    snprintf(cmd, sizeof cmd, "mount -t '%s' -o '%s' '%s' '%s' 2>&1", cs_fstype, cs_opts, cs_dev, cs_mnt);
+    FILE *p = strchr(cs_opts, '\'') || strchr(cs_dev, '\'') || strchr(cs_mnt, '\'') ? NULL : popen(cmd, "r");
+    if (p) {
+        char out[300];
+        while (fgets(out, sizeof out, p)) { out[strcspn(out, "\n")] = 0; logf_("card: mount: %s", out); }
+        int st = pclose(p);
+        if (st == 0 || cs_mounted()) return 0;
+    }
+    errno = e;
+    return -1;
 }
 static int cs_write(const char *dir, const char *name, const char *val) {
     char p[900];
@@ -1766,14 +1785,14 @@ static int cs_take_back(int force) {
     int fd = open(cs_disk, O_RDONLY | O_CLOEXEC);
     if (fd >= 0) { ioctl(fd, BLKFLSBUF, 0); close(fd); }
     int ok = cs_mounted(), tries = 0;
-    while (!ok && tries++ < 25) {
+    while (!ok && tries++ < 5) {
         if (cs_mount() == 0) ok = 1;
         else usleep(200000);
     }
     int merr = ok ? 0 : errno;
     card_lent = 0;
     if (ok) logf_("card: back on the MPC");
-    else logf_("card: back, but it could not be mounted again (%s)", strerror(merr));
+    else { logf_("card: back, but it could not be mounted again (%s)", strerror(merr)); cs_lost = 1; }
     cs_log_mounts();
     if (ok) reload_card();
     sync();                                                  /* these lines too: kept if the MPC is switched off hard */
@@ -1795,6 +1814,17 @@ static void cs_poll(void) {
     if (con != cs_connected || ej != cs_ejected) { cs_connected = con; cs_ejected = ej; cs_ver++; }
 }
 
+static void draw_card_lost(void) {
+    for (int k = 0; k < W * H; k++) fb[k] = th.list_bg;
+    draw_bar_keys(0);
+    text(&FONT_NAME, 14, 28, "SD card", th.top_title);
+    int cy = (BAR_TOP_H + BAR_BOT_Y) / 2;
+    text_center(&FONT_LABEL, W / 2, cy - 8, "The card could not be read again", W - 20, th.list_text);
+    text_center(&FONT_SMALL, W / 2, cy + 14, "Switch the MPC off and on", W - 20, th.list_info);
+    fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, 255);
+    fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
+    text_center(&FONT_SMALL, W / 2, H - 20, "POWER: switch off", W - 16, th.bot_info);
+}
 static void draw_card_screen(void) {
     for (int k = 0; k < W * H; k++) fb[k] = th.list_bg;
     draw_bar_keys(0);
@@ -1916,6 +1946,7 @@ static void op_save(void) {
 
 static void draw_menu(int sel, int countdown) {
     char buf[160];
+    if (cs_lost) { draw_card_lost(); return; }
     if (card_lent) { draw_card_screen(); return; }
     if (op_open) { draw_options(); return; }
     if (kp_open) { draw_keypad(sel, countdown); return; }
@@ -3331,6 +3362,7 @@ int main(int argc, char **argv) {
             logf_("options open");
             m_opts = 0;
         }
+        if (cs_lost) { last_input = now_s(); browsed = 1; continue; }   /* only POWER works */
         if (card_lent) {                                   /* the card on a computer */
             char id[256];
             snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
