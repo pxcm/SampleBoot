@@ -110,6 +110,7 @@ exec >> "$LOG" 2>&1
 [ -f "$B/sampleboot.conf" ] && . "$B/sampleboot.conf"
 if [ "$id" = __poweroff ]; then
     log "switching off"
+    grep mmcblk /proc/mounts                   # the card, as the MPC sees it at switch-off
     sync
     systemctl poweroff 2>/dev/null || poweroff
     exit 0

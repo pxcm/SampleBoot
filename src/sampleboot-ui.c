@@ -59,7 +59,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev19"
+#define VERSION "1.1.0-dev20"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -1533,6 +1533,7 @@ static char cs_links[24][128];                  /* the configuration's links, ol
 static char cs_targets[24][512];                /* the function each one points to */
 static int cs_nlinks, cs_ver, cs_connected, cs_ejected;
 static double cs_next_check;
+static void cs_log_mounts(void);
 
 static void cs_unescape(char *s) {              /* /proc/mounts writes a space as \040 */
     char *o = s;
@@ -1700,7 +1701,9 @@ static void cs_lend(void) {
         if (strstr(cs_targets[i], "/mass_storage")) { snprintf(cs_err, sizeof cs_err, "The card is already lent"); return; }
     logf_("card: %s on %s (%s), disk %s; gadget %s, links:", cs_dev, cs_mnt, cs_fstype, cs_disk, cs_gadget);
     for (int i = 0; i < cs_nlinks; i++) logf_("card:   %s -> %s", cs_links[i], cs_targets[i]);
+    cs_log_mounts();
     logf_("card: lending it to the computer");
+    sync();
     card_lent = 1;                                   /* from here the log waits in RAM */
     sync();
     if (umount2(cs_mnt, 0)) {
@@ -1731,6 +1734,17 @@ static void cs_lend(void) {
     cs_ver++;
 }
 
+/* Every mount of the card's disk, in the log: what the MPC sees. */
+static void cs_log_mounts(void) {
+    FILE *f = fopen(opt_mounts, "r");
+    if (!f) return;
+    char line[1200], base[64];
+    const char *b = strrchr(cs_disk, '/');
+    snprintf(base, sizeof base, "%s", b ? b + 1 : cs_disk);
+    while (fgets(line, sizeof line, f))
+        if (strstr(line, base)) { line[strcspn(line, "\n")] = 0; logf_("card: mounted: %s", line); }
+    fclose(f);
+}
 static void reload_card(void);
 /* Takes the card back: 0, or -1 while the computer still holds it. */
 static int cs_take_back(int force) {
@@ -1745,18 +1759,24 @@ static int cs_take_back(int force) {
     snprintf(f, sizeof f, "%s/functions/mass_storage.sd", cs_gadget);
     if (rmdir(f)) logf_("card: removing the drive function: %s", strerror(errno));
     cs_state_file(0);
-    int fd = open(cs_disk, O_RDONLY | O_CLOEXEC);          /* the computer may have changed it */
-    if (fd >= 0) { ioctl(fd, BLKFLSBUF, 0); ioctl(fd, BLKRRPART, 0); close(fd); }
-    double t0 = now_s();
-    int ok = 0;
-    while (now_s() - t0 < 6.0) {                             /* the system may mount it by itself */
-        if (cs_mounted()) { ok = 1; break; }
-        if (now_s() - t0 > 1.0 && access(cs_dev, F_OK) == 0 && cs_mount() == 0) { ok = 1; break; }
-        usleep(200000);
+    /* The computer wrote to the disk: drop what the MPC kept of it. The
+     * partitions are not read again (BLKRRPART): that makes them leave and
+     * come back for the firmware's disk service, which then hangs at
+     * switch-off. The card is mounted again where it was, as it was. */
+    int fd = open(cs_disk, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) { ioctl(fd, BLKFLSBUF, 0); close(fd); }
+    int ok = cs_mounted(), tries = 0;
+    while (!ok && tries++ < 25) {
+        if (cs_mount() == 0) ok = 1;
+        else usleep(200000);
     }
+    int merr = ok ? 0 : errno;
     card_lent = 0;
-    logf_("card: back on the MPC%s", ok ? "" : ", but it could not be mounted again");
+    if (ok) logf_("card: back on the MPC");
+    else logf_("card: back, but it could not be mounted again (%s)", strerror(merr));
+    cs_log_mounts();
     if (ok) reload_card();
+    sync();                                                  /* these lines too: kept if the MPC is switched off hard */
     cs_ver++;
     return 0;
 }
@@ -3435,6 +3455,7 @@ int main(int argc, char **argv) {
         if (steps && n_entries) { sel = ((sel + steps) % n_entries + n_entries) % n_entries; browsed = 1; }   /* carousel wraps */
     }
     if (card_lent) cs_take_back(1);                 /* never leave with the card lent */
+    if (cs_gadget[0]) { cs_log_mounts(); logf_("leaving the menu"); sync(); }
     audio_end();
     if (poweroff) {
         if (midi >= 0) close(midi);

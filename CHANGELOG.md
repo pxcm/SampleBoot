@@ -64,6 +64,10 @@
   SHIFT + push at once), and the menu reads the card again. While the menu
   runs, nothing keeps a file open on the card: the log is opened for each
   line, and kept in RAM while the card is lent. (1.1.0-dev18)
+- SD card on a computer: taking the card back no longer reads its
+  partitions again, which left the MPC stuck on "Switching off…" later.
+  The card's mounts go into the log, and the log is written to the card at
+  once around lending it, so it survives a forced switch-off. (1.1.0-dev20)
 - **New splash animation.** The logo appears in bands under a glowing scan
   line that fades out at the bottom, as on sampleboot.com. `SPLASH_STYLE`
   (`bands`, or `lines` for the 1.0 animation) and the scan line's colour
