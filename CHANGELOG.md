@@ -64,6 +64,9 @@
   SHIFT + push at once), and the menu reads the card again. While the menu
   runs, nothing keeps a file open on the card: the log is opened for each
   line, and kept in RAM while the card is lent. (1.1.0-dev18)
+- If the card isn't there when the menu closes, the start script keeps its
+  log in RAM instead of ending (an `exec` to a file that can't be opened
+  ended it, so the MPC stayed on "Switching off…"). (1.1.0-dev23)
 - SD card on a computer: the mount point is made again if the system took
   it away when the card was unmounted. If the card still can't be mounted,
   the screen shows why and a push tries again. Before lending, the log

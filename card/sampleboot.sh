@@ -104,7 +104,10 @@ id=$("$RUN/sampleboot-ui" --autorun "$DIR" --last "$last" --timeout "$TIMEOUT" \
 rc=$?
 cat "$RUN/menu-output.log" >> "$LOG" 2>/dev/null
 rm -f "$RUN/menu-output.log"
-exec >> "$LOG" 2>&1
+# Back to the card's log, if the card is there: an exec whose file can't be
+# opened would end this script on the spot (and nothing would switch off or
+# start). Without the card, the output stays in RAM.
+if (: >> "$LOG") 2>/dev/null; then exec >> "$LOG" 2>&1; else LOG="$RUN/after-menu.log"; exec >> "$LOG" 2>&1; fi
 [ $rc -eq 0 ] && [ -n "$id" ] || { log "sampleboot-ui failed (exit $rc)"; stock; }
 # The options on the MPC may have changed sampleboot.conf (GRACE among them)
 [ -f "$B/sampleboot.conf" ] && . "$B/sampleboot.conf"
