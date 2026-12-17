@@ -93,7 +93,7 @@ starts from `autorun` should work. These are the ones known to work so far.
 | Melodee | 0.1.0 – 0.13.1 | 0.10.4 | Tested; 1.4: user report | Update it by replacing its folder | [keremimo/melodee-sample](https://github.com/keremimo/melodee-sample) |
 | MPC Simple | 1.0 Beta 1 – Beta 16 | – | Tested | | [mpcsimple.com](https://mpcsimple.com/) |
 | MPCTRACKER | 0.1.0 – 0.1.1 | – | Tested | 0.1.0 needs an empty `sampleboot.inplace` file in its folder (SampleBoot 1.0.2 or later); 0.1.1 doesn't | [jeffwebb-to/mpc-sample-tracker](https://github.com/jeffwebb-to/mpc-sample-tracker) |
-| MPC 600 S | v1.7b – v2.2L | – | Tested | Needs an empty `sampleboot.inplace` file in its folder (SampleBoot 1.0.2 or later). From v2.2J it starts at once from SampleBoot (before, it waited about 45 s) | [LA-2500/MPC-600-S](https://github.com/LA-2500/MPC-600-S) |
+| MPC 600 S | v1.7b – v2.2L | – | Tested | Copy its release folder as it is. Its MPC600S data folder is then inside it: to use the one at the top of the card, add an empty `sampleboot.inplace` file. From v2.2J it starts at once from SampleBoot (before, it waited about 45 s) | [LA-2500/MPC-600-S](https://github.com/LA-2500/MPC-600-S) |
 | Am MOD | r30d-beta3 – r32c | Not yet | Tested | Needs SampleBoot 1.0.3 or later | [AlekseyMalykh/am-mod](https://github.com/AlekseyMalykh/am-mod) |
 | DFOS | V.0.1.105 – V.0.2.0 | – | Tested | | – |
 | ODDFORM | 1.2.0 beta | – | User report | | – |
@@ -264,7 +264,7 @@ wrong from `autorun/mods/`: their file browser stays inside `autorun/mods/`,
 or they don't find their files. Put an empty file named `sampleboot.inplace`
 in the system's folder (in `autorun/mods/<name>/` or in its `autorun` folder): SampleBoot then runs it from `autorun/` itself, as if
 it were alone on the card. Nothing on the card is moved.
-**MPCTRACKER 0.1.0** and **MPC 600 S** need this file (MPCTRACKER 0.1.1 no longer does). If you make a system for the MPC Sample, see
+**MPCTRACKER 0.1.0** needs this file (0.1.1 no longer does). **MPC 600 S** runs without it, but then keeps its MPC600S data folder in its own folder: with the file, it uses the one at the top of the card. If you make a system for the MPC Sample, see
 [the notes for OS authors](docs/OS-AUTHORS.md).
 
 ## Settings and colours
