@@ -91,11 +91,11 @@ folder named after the system, `<card>/Melodee/`.
 - The stock firmware the MPC runs is in
   `<card>/autorun/sampleboot/detected-firmware.txt` (`<sha256> <version>`).
 
-## 5. Offer a restart
+## 5. Offer a way back to the menu: a restart
 
-Give users a way to restart the MPC from your system, as Am MOD does, so they
-can get back to SampleBoot's menu without switching off and on. It must be a
-real restart (`systemctl reboot`), not only a return to the stock app:
+Give users a way to get back to SampleBoot's menu from your system without
+switching the MPC off and on. Today that means a real restart of the MPC
+(`systemctl reboot`), as Am MOD does; not a return to the stock app:
 
 - On firmware 1.3, the MPC starts the card's `autorun` folder again, and the
   menu appears.
@@ -105,6 +105,28 @@ real restart (`systemctl reboot`), not only a return to the stock app:
 Returning to the stock app alone doesn't bring the menu back: SampleBoot
 starts once per power-on, so on 1.4 the stock app may ask again, but the menu
 doesn't appear.
+
+How to offer it:
+
+- **POWER**, as Am MOD does: when the user presses it, show a short choice,
+  for example *Switch off* and *Restart*, with the encoder or B1–B3 to pick.
+- **Or a key combination** that is hard to press by mistake, for example
+  SHIFT + B1 + B3, or SHIFT held while pressing POWER.
+- **Save first, or ask.** Before restarting, save the user's work or ask
+  whether to save it, as you would before switching off. Stop your app and put
+  back what you changed (see 4) before calling `systemctl reboot`.
+- **Say what happens.** A line such as *Restart: back to the boot menu* tells
+  the user what the choice does. On firmware 1.4 you can add that the MPC
+  will ask to run the card's script again.
+
+You can tell that SampleBoot started your system from the environment:
+SampleBoot sets `SAMPLE_BASE_ASKED=1` for every system it starts (MPC 600 S
+uses it to skip its wait for the stock app). Without it, your system was
+started by the MPC itself, and a restart brings it back rather than a menu.
+
+A return to the menu without a restart, started by your system with a command
+SampleBoot gives it, is planned for a later version
+([#4](https://github.com/pxcm/SampleBoot/issues/4)).
 
 ## 6. Optional: look good in the menu
 
