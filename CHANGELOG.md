@@ -64,6 +64,10 @@
   SHIFT + push at once), and the menu reads the card again. While the menu
   runs, nothing keeps a file open on the card: the log is opened for each
   line, and kept in RAM while the card is lent. (1.1.0-dev18)
+- SD card on a computer: taking the card back waits up to 15 s for its
+  partition, which the system reads again once the computer lets the card go
+  (it is gone for a moment, and mounting failed with "No such file or
+  directory"). "Taking the card back…" shows meanwhile. (1.1.0-dev24)
 - If the card isn't there when the menu closes, the start script keeps its
   log in RAM instead of ending (an `exec` to a file that can't be opened
   ended it, so the MPC stayed on "Switching off…"). (1.1.0-dev23)

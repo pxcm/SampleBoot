@@ -59,7 +59,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev23"
+#define VERSION "1.1.0-dev24"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -1787,8 +1787,12 @@ static void cs_log_mounts(void) {
 }
 static void reload_card(void);
 /* Takes the card back: 0, or -1 while the computer still holds it. */
+static void draw_message(const char *msg);
+static void present(void);
 static int cs_take_back(int force) {
     char f[900];
+    draw_message("Taking the card back\xe2\x80\xa6");
+    present();
     snprintf(f, sizeof f, "%s/functions/mass_storage.sd/lun.0", cs_gadget);
     if (cs_write(f, force ? "forced_eject" : "file", force ? "1" : "\n") && !force) {
         logf_("card: the computer still holds it (%s)", strerror(errno));
@@ -1805,12 +1809,22 @@ static int cs_take_back(int force) {
      * switch-off. The card is mounted again where it was, as it was. */
     int fd = open(cs_disk, O_RDONLY | O_CLOEXEC);
     if (fd >= 0) { ioctl(fd, BLKFLSBUF, 0); close(fd); }
-    int ok = cs_mounted(), tries = 0;
-    while (!ok && tries++ < 5) {
-        if (cs_mount() == 0) ok = 1;
-        else usleep(200000);
+    /* Released by the computer, the card's partitions are read again by the
+     * system: /dev/mmcblk1p1 goes away and comes back. Wait for it (up to 15 s),
+     * then mount; the system may also mount it by itself. */
+    int ok = cs_mounted(), waited = 0, tried = 0, merr = 0;
+    double t0 = now_s();
+    while (!ok && now_s() - t0 < 15.0) {
+        if (access(cs_dev, F_OK)) {
+            if (!waited++) logf_("card: waiting for %s to come back", cs_dev);
+            usleep(250000);
+            continue;
+        }
+        if (tried++) usleep(400000);
+        if (cs_mounted() || cs_mount() == 0) ok = 1;
+        else merr = errno;
     }
-    int merr = ok ? 0 : errno;
+    if (waited) logf_("card: %s %s after %.1f s", cs_dev, access(cs_dev, F_OK) ? "still missing" : "there", now_s() - t0);
     card_lent = 0;
     if (ok) logf_("card: back on the MPC");
     else { logf_("card: back, but it could not be mounted again (%s)", strerror(merr)); cs_lost = 1; }
