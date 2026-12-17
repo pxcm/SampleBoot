@@ -59,7 +59,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev25"
+#define VERSION "1.1.0-dev26"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -241,11 +241,12 @@ static int fav_only;                       /* SHIFT + middle: show only the favo
 static char toast_l1[80], toast_l2[80];
 static double toast_until;
 static int n_favs(void) { int n = 0; for (int j = 0; j < n_pool; j++) n += pool[j].fav; return n; }
-static void toast(const char *l1, const char *l2) {
+static void toast_for(const char *l1, const char *l2, double s) {
     snprintf(toast_l1, sizeof toast_l1, "%s", l1);
     snprintf(toast_l2, sizeof toast_l2, "%s", l2);
-    toast_until = now_s() + 2.5;
+    toast_until = now_s() + s;
 }
+static void toast(const char *l1, const char *l2) { toast_for(l1, l2, 2.5); }
 static char fav_ids[MAX_ENTRIES][256];     /* favourites read from menu.state */
 static int n_fav_ids;
 
@@ -1873,6 +1874,38 @@ static void draw_card_screen(void) {
 
 /* The card is back: read it again, as at start (a computer may have added,
  * changed or removed systems, themes and settings). */
+/* SampleBoot's own program on the card, as at start: after the card was on a
+ * computer, a change means another version was copied there. */
+static struct stat sb_bin_st;
+static int sb_bin_known;
+static void sb_bin_note(void) {
+    char p[1100];
+    snprintf(p, sizeof p, "%s/sampleboot/sampleboot-ui", opt_autorun);
+    sb_bin_known = stat(p, &sb_bin_st) == 0;
+}
+/* After the card was on a computer: SampleBoot's folder gone, or another
+ * version of SampleBoot copied over it. The menu runs from RAM either way;
+ * the next power-on is what changes. */
+static void sb_check_card(void) {
+    char p[1100];
+    struct stat st;
+    snprintf(p, sizeof p, "%s/sampleboot", opt_autorun);
+    if (stat(p, &st) || !S_ISDIR(st.st_mode)) {
+        logf_("card: autorun/sampleboot/ is gone: the MPC will start as stock next time");
+        toast_for("SampleBoot's folder is gone", "Put it back, or the MPC starts stock next time", 6);
+        return;
+    }
+    snprintf(p, sizeof p, "%s/sampleboot/sampleboot-ui", opt_autorun);
+    if (stat(p, &st)) {
+        logf_("card: autorun/sampleboot/sampleboot-ui is gone");
+        toast_for("SampleBoot's program is gone", "Put it back, or the MPC starts stock next time", 6);
+    } else if (sb_bin_known && (st.st_size != sb_bin_st.st_size || st.st_mtime != sb_bin_st.st_mtime)) {
+        logf_("card: sampleboot-ui changed (%lld bytes, was %lld): another version starts next time",
+              (long long)st.st_size, (long long)sb_bin_st.st_size);
+        toast_for("SampleBoot was updated", "The new version starts at the next power-on", 6);
+        sb_bin_st = st;
+    }
+}
 static void reload_card(void) {
     for (int j = 0; j < n_pool; j++) if (pool[j].pix) {
         for (int i = 0; i < n_entries; i++) if (entries[i].pix == pool[j].pix) entries[i].pix = NULL;
@@ -1896,6 +1929,7 @@ static void reload_card(void) {
     conf_get("BEEP", v, sizeof v); if (v[0]) opt_beep = atoi(v);
     read_options();
     logf_("card read again: %d systems", n_pool - 1);
+    sb_check_card();
 }
 
 /* The top bar of the options: Back, the page's name with a dash for each
@@ -2016,7 +2050,7 @@ static void draw_confirm(int sel, int left) {
 }
 
 static void draw_toast(void) {
-    int x0 = 34, w = W - 68, h = 64, y0 = (BAR_TOP_H + BAR_BOT_Y - h) / 2;
+    int x0 = 14, w = W - 28, h = 64, y0 = (BAR_TOP_H + BAR_BOT_Y - h) / 2;
     fill(x0, y0, w, h, th.pop_border, 255);
     fill(x0 + 2, y0 + 2, w - 4, h - 4, th.pop_bg, 255);
     text_center(&FONT_LABEL, W / 2, y0 + 27, toast_l1, w - 16, th.pop_title);
@@ -3187,6 +3221,7 @@ int main(int argc, char **argv) {
     rebuild_view("");
     load_shift_png();
     read_options();
+    sb_bin_note();
     logf_("view: %s, sort: %s, %s", view_mode == VIEW_LIST ? "list" : "carousel", sort_mode == SORT_ZA ? "Z-A" : "A-Z",
           fav_only ? "favourites only" : "all systems");
 
@@ -3246,6 +3281,8 @@ int main(int argc, char **argv) {
         snprintf(p, sizeof p, "%s/fav_only_list.ppm", render_dir); save_ppm(p);
         fav_only = 0; rebuild_view(""); view_mode = VIEW_CAROUSEL;
         draw_menu(0, 10); toast("No favourites yet", "SHIFT + B1 adds one"); draw_toast();
+        snprintf(p, sizeof p, "%s/toast_fav.ppm", render_dir); save_ppm(p);
+        draw_menu(0, 10); toast("SampleBoot's folder is gone", "Put it back, or the MPC starts stock next time"); draw_toast();
         snprintf(p, sizeof p, "%s/toast.ppm", render_dir); save_ppm(p); op_open = 1;
         for (int i = 0; i < n_entries; i++) entries[i].fav = 0;
         col_sel = 32; col_edit = 1; col_menu_sel = 1; draw_menu(0, -1);

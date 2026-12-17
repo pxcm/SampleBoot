@@ -64,6 +64,11 @@
   SHIFT + push at once), and the menu reads the card again. While the menu
   runs, nothing keeps a file open on the card: the log is opened for each
   line, and kept in RAM while the card is lent. (1.1.0-dev18)
+- SD card on a computer: when the card comes back, a message says if
+  SampleBoot's folder or program is gone from it (the MPC would start as
+  stock next time) or if another version of SampleBoot was copied there (it
+  starts at the next power-on). The menu runs from RAM either way. Messages
+  are a little wider. (1.1.0-dev26)
 - **Theme editor** brought up to date: it draws the screens as 1.1.0 does
   (bars, arrows, type), and adds the list view, the SHIFT bar, the keypad,
   the options and the new splash; the new colours (list, SHIFT bar,
