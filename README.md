@@ -43,10 +43,18 @@ stay on the same card.
 
 **Boot menu**
 
-- A splash screen at power-on, drawn line by line as on an old screen: dark,
-  light, your own image, or off.
-- A full-screen carousel: turn the encoder to browse, push it to start.
+- A splash screen at power-on: the logo appears in bands under a glowing scan
+  line (or line by line, as in 1.0). Dark, light, your own image, or off.
+- A full-screen carousel, or a list: turn the encoder to browse, push it to
+  start. SHIFT + B3 switches between them.
 - Every system shows its own image, or a title screen with its name.
+- **Favourites:** SHIFT + B1 marks the system with a star, SHIFT + B2 shows only
+  the favourites.
+- **Find a system by name:** strike a pad and type a few letters with the pads,
+  as on an old phone keypad. The menu shows only the systems whose name has
+  them.
+- **Options on the MPC:** SHIFT + push the encoder. Change the settings, switch
+  theme, or change any colour with K1, K2 and K3.
 - Starts the system on screen by itself after 10 seconds (20 once you browse),
   with beeps in the last 5 seconds that follow the Main Volume knob. The last
   choice comes first next time.
@@ -57,6 +65,9 @@ stay on the same card.
 
 - Add an OS by copying its release folder into `autorun/mods/`. No tools, no
   computer setup.
+- **SD card on a computer:** from the options, lend the card to a computer over
+  the USB cable, add or change systems, eject it, and the menu reads the card
+  again. No need to take the card out.
 - Keep several versions of the same OS and go back to an older one in a few
   seconds.
 - Give each system a name and an image, or hide it without deleting it.
@@ -72,9 +83,13 @@ stay on the same card.
 
 **Your look**
 
-- Every colour on screen can be changed in `sampleboot.conf`.
+- Six ready-made themes, and themes of your own, chosen in the options on the
+  MPC: the screen changes as you turn the encoder.
+- Every colour on screen can be changed, on the MPC itself (K1, K2 and K3 turn
+  red, green and blue) or in `sampleboot.conf`.
 - The **theme editor**, a page that runs offline in your browser, previews every
-  screen exactly as the MPC draws it and writes the file for you.
+  screen exactly as the MPC draws it, writes the file for you and saves your
+  colours as a theme.
 
 <p align="center">
   <img src="docs/images/sampleboot-screens-1.png" alt="A system with its own image, a generated title screen, the switch-off question" width="800"><br>
@@ -230,18 +245,52 @@ python3 tools/add_mod.py /Volumes/MPC              # install or update SampleBoo
 
 ## Using it
 
+B1, B2 and B3 are the three buttons above the screen. While SHIFT is held, the
+top bar shows what each one does.
+
 | Control | Action |
 | --- | --- |
 | Turn the **encoder** | Browse the systems |
 | Push the **encoder** | Start the system on screen |
 | No input for 10 s (20 s once you have browsed) | Start the system on screen |
+| **SHIFT + B1** | Add the system on screen to the favourites, or remove it (a star marks them) |
+| **SHIFT + B2** | Show only the favourites, or all the systems again |
+| **SHIFT + B3** | Switch between the full-screen carousel and the list |
+| Any **pad** | Open the keypad and type part of a name (see below) |
+| **SHIFT + push the encoder** | Open the options (see below) |
 | **POWER** | Ask whether to switch the MPC off: push the encoder or press POWER again to confirm, turn the encoder to go back |
+
+**Keypad.** The 16 keys on screen sit as the pads do, with letters as on an old
+phone: strike a pad again within a second for its next letter, `→` to type the
+same key twice, `123` for digits, `DEL` and `CLR` to delete. The menu shows only
+the systems whose name contains the letters (upper or lower case, and a space,
+`-` and `_`, count as the same); turn the encoder to browse them and push it to
+start one. B3 (*Done*) keeps the filter, B1 (*Cancel*) drops it.
+
+**Options.** SHIFT + push the encoder. Three pages; B2 goes from one to the next,
+B1 goes back to the menu, and the changes are written into `sampleboot.conf`.
+
+- *Options*: view, sort order, countdowns, beeps, splash screen and its
+  animation and time, how long a system gets to start, boot logs kept, and
+  *SD card on a computer*. Turn the encoder to choose a setting, push to change
+  it, turn, push again to keep it.
+- *Themes*: turn the encoder and each theme shows on the screen at once; push to
+  use it. Themes are `.conf` files in `autorun/sampleboot/themes/`. Colours of
+  your own that match no theme are first saved there as `My colours.conf`.
+- *Colours*: every colour and opacity of the theme. Push, then turn K1, K2 and K3
+  for red, green and blue (an opacity turns with the encoder), over the screen
+  that uses it; push again to keep it, B1 or B2 to leave it as it was.
+
+**SD card on a computer.** In the options, *SD card on a computer* lends the card
+to a computer over the USB cable, as a drive: audio and MIDI over USB carry on.
+Add or change systems, themes or settings, then eject the drive on the computer:
+SampleBoot takes the card back and reads it again. A push of the encoder takes it
+back once ejected; SHIFT + push takes it back at once. Tested with a Mac, on
+firmware 1.3.0.12.
 
 SampleBoot appears a few seconds after power-on: the stock app starts first,
 then SampleBoot takes over the screen, as Melodee and SampQOL do. Its splash
 screen comes first; turn or push the encoder to skip it.
-
-<p align="center"><img src="docs/images/splash.gif" alt="The splash screen drawn line by line" width="320"></p>
 
 The countdown beeps come from the speaker, or only from the headphones or line
 out when something is plugged in. Their volume follows the Main Volume knob.
@@ -251,7 +300,7 @@ out when something is plugged in. Their volume follows the Main Volume knob.
 - **Name:** the folder name, or the first line of a text file `sampleboot.txt`
   in the folder.
 - **Image:** `sampleboot.png`, `sampleboot.jpg` or `sampleboot.bmp` in the
-  folder, any size; 320×240 looks best. Keep the top and bottom 46 pixels free of
+  folder, any size; 320×240 looks best. Keep the top and bottom 45 pixels free of
   important details: the menu bars cover them. `autorun/mods/_template/` holds
   an example that marks those areas. SampQOL's own splash screen is picked up
   by itself. Without an image, a title screen with the name is shown.
@@ -280,11 +329,20 @@ it were alone on the card. Nothing on the card is moved.
 | `BOOT_HISTORY` | 10 | Boots whose logs are kept in `boot-history.log`, each with its date; 0 = none |
 | `ROOT_FILES` | `"mpcqol.conf"` | Settings files an OS keeps at the card root and reads from the folder above its own; SampleBoot shows them in the folder above the system's own too (`autorun/mods/<name>/` for a release copied as it is, else `autorun/mods/`) (SampQOL's 16 USB outputs need this). Only for SampQOL, or a system with an empty `sampleboot.rootfiles` file in its folder; not for systems with `sampleboot.inplace`, which find them by themselves |
 | `SPLASH` | `"dark"` | Splash screen: `"dark"`, `"light"`, `"off"`, or a name of your own to show `splash-<name>.png` (320×240) from `autorun/sampleboot/` |
+| `SPLASH_STYLE` | `bands` | How the splash appears: `bands`, under a glowing scan line (its colour is `SPLASH_BEAM`), or `lines`, line by line |
 | `SPLASH_TIME` | 2 | Seconds the splash stays on screen; turning or pushing the encoder skips it |
+| `VIEW` | `"carousel"` | How the menu starts: `"carousel"` or `"list"` |
+| `SORT` | `"az"` | Order of the systems, `"az"` or `"za"`; the stock firmware stays first |
 | `ROTATE` | `auto` | Screen rotation on firmware 1.4: `auto`, `0`, `90`, `180` or `270`. Not in the file: add the line only if the menu shows turned |
+
+Most of these can be changed on the MPC too, in the options (SHIFT + push the
+encoder). The last view and sort order chosen on the MPC, and the favourites, are
+kept in `menu.state`, which wins over `VIEW` and `SORT`.
 
 The rest of the file sets every colour on screen, and the opacity of the bars,
 as `"#RRGGBB"`. `sampleboot.original.conf`, next to it, keeps the original values.
+A theme in `autorun/sampleboot/themes/` holds the same colour lines; choosing it
+in the options writes them into `sampleboot.conf`.
 The MPC Sample's panel shows 65,536 colours (16-bit RGB565), so each colour is
 rounded to the nearest of them.
 
@@ -295,12 +353,14 @@ rounded to the nearest of them.
 `tools/theme-editor.html` is a single page that works offline, in any browser,
 and sends nothing anywhere:
 
-- previews every SampleBoot screen exactly as the MPC draws it, over test
+- previews every SampleBoot screen exactly as the MPC draws it (the carousel,
+  the list, the SHIFT bar, the keypad, the options and the rest), over test
   images or an image of your own, and plays the splash screen;
-- has a colour picker and a short explanation for every setting, and
+- has a colour picker and a short explanation for every setting, and the
   ready-made themes;
 - reads your current `sampleboot.conf` (paste it in) and writes the whole new file,
-  ready to copy or download.
+  ready to copy or download;
+- saves your colours as a theme file for `autorun/sampleboot/themes/`.
 
 ## Known behaviour
 
@@ -329,6 +389,9 @@ and sends nothing anywhere:
 - Firmware 1.4: if the screen stays black but you hear the countdown beeps,
   and `last-boot.log` says `cannot open /dev/fb0`, update to SampleBoot 1.0.5
   or later.
+- If the screen says *The card could not be read again* after the card was on a
+  computer, push the encoder to try again, or switch the MPC off and on. The
+  line under it says why; please report it with `last-boot.log`.
 - Folder names may contain spaces. If an OS does not start from such a folder,
   rename the folder without spaces and put the name in `sampleboot.txt`.
 - To report a problem, open an [issue](../../issues) and attach
