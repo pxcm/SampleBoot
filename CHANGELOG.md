@@ -64,6 +64,12 @@
   SHIFT + push at once), and the menu reads the card again. While the menu
   runs, nothing keeps a file open on the card: the log is opened for each
   line, and kept in RAM while the card is lent. (1.1.0-dev18)
+- **Theme editor** brought up to date: it draws the screens as 1.1.0 does
+  (bars, arrows, type), and adds the list view, the SHIFT bar, the keypad,
+  the options and the new splash; the new colours (list, SHIFT bar,
+  favourite star, keypad, scan line) and VIEW, SORT and SPLASH_STYLE; the
+  ready-made themes are the files in `themes/`; and "Download as a theme"
+  saves the colours as a file for `autorun/sampleboot/themes/`.
 - With `sampleboot.inplace`, the last lines of the boot log reach the card
   again (the system's folder bound over `autorun/` hid
   `autorun/sampleboot/`, and with it the log). (1.1.0-dev25)

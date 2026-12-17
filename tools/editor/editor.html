@@ -92,7 +92,7 @@ footer { color: var(--dim); font-size: 12px; padding: 14px 24px 30px; border-top
       <label>Name of the system <input type="text" id="osname" value="CustomOS v1.0" style="width:150px"></label>
       <label><input type="checkbox" id="rgb565" checked> Colours as on the MPC panel (RGB565)</label>
       <label>Zoom <select id="zoom"><option value="1">1×</option><option value="1.25" selected>1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label>
-      <button id="replayBtn" title="The splash appears line by line, then stays for SPLASH_TIME seconds">Replay the splash</button>
+      <button id="replayBtn" title="The splash appears as SPLASH_STYLE says, then stays for SPLASH_TIME seconds">Replay the splash</button>
     </div>
     <div class="screens" id="screens"></div>
     <p class="note">The MPC Sample's panel shows 65,536 colours (16-bit RGB565: 32 levels of red, 64 of green,
@@ -113,7 +113,15 @@ footer { color: var(--dim); font-size: 12px; padding: 14px 24px 30px; border-top
       </div>
       <h3>Ready-made themes</h3>
       <div class="presets" id="presets"></div>
-      <p class="note">A theme changes the colours only; the behaviour settings stay as they are.</p>
+      <p class="note">The same themes as in <code>autorun/sampleboot/themes/</code>, which the options on the MPC list
+        (SHIFT + push the wheel, then B2). A theme changes the colours only; the behaviour settings stay as they are.</p>
+      <h3>Your colours as a theme</h3>
+      <p class="note" style="margin-top:0">Download the colours shown as a theme file, and put it in
+        <code>autorun/sampleboot/themes/</code>: the MPC then lists it with the others, and you can switch to it there.</p>
+      <div class="out-actions">
+        <label>Name <input type="text" id="themeName" value="My theme" style="width:150px" maxlength="40"></label>
+        <button id="saveThemeBtn">Download as a theme</button>
+      </div>
     </div>
 
     <h2>Behaviour</h2>
@@ -148,16 +156,22 @@ footer { color: var(--dim); font-size: 12px; padding: 14px 24px 30px; border-top
 "use strict";
 /* ---- data put in by tools/build_editor.py ---- */
 const FONTS = /*FONTS*/null;
+const SKEY = /*SKEY*/null;      // light and shadow of the SHIFT bar's keys (src/shift_keys.h)
+const THEME_FILES = /*THEMES*/null;   // card/themes/*.conf
 const IMAGES = /*IMAGES*/null;
 const SPLASHES = /*SPLASHES*/null;
 const ORIGINAL_CONF = /*CONF*/"";
+const VERSION = /*VERSION*/"";
 
 /* =====================================================================
  * Renderer: a line-by-line port of the drawing code in src/sampleboot-ui.c,
  * so the preview matches the device pixel for pixel. Keep the two in step.
  * ===================================================================== */
 const W = 320, H = 240, BAR = 46, CONFIRM_S = 10;
-const ARROW_H = 18, ARROW_SW = 2.0, SPLASH_REVEAL = 0.8;
+const BAR_TOP_H = 45, BAR_BOT_Y = 195;       // the top bar: rows 0-44 (line on 44); the bottom one: 195-239 (line on 195)
+const ARROW_H = 18, ARROW_SW = 1.2, ARROW_X = 18.5, LIST_ROW = 25;
+const SPLASH_REVEAL = 0.8, SPLASH_BANDS = 34, SPLASH_FADE = 0.15;
+const SKEY_H = 40, SKEY_EDGE = 12, KX = [2, 108, 215], KW = [103, 104, 103];
 
 function decodeFonts() {
   const out = {};
@@ -273,24 +287,179 @@ function entryLabel(entry) {
   if (entry.stock) return entry.fw ? "AKAI firmware " + entry.fw : "AKAI original firmware";
   return entry.label;
 }
-function drawMenu(scr, th, entry, idx, n, countdown) {
-  drawBg(scr, th, entry);
-  scr.fill(0, 0, W, BAR, th.TOP_BAR_BG, pct(th.TOP_BAR_OPACITY));
-  scr.fill(0, BAR - 2, W, 2, th.TOP_BAR_LINE, 255);
-  drawText(scr, F.name, 14, 28, "SampleBoot", th.TOP_BAR_TITLE);
+/* A five-pointed star, 4x4 samples per pixel, as draw_star(). */
+function drawStar(scr, cx, cy, r, c) {
+  const px = [], py = [];
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + k * Math.PI / 5, rr = (k & 1) ? r * 0.42 : r;
+    px.push(cx + rr * Math.cos(a)); py.push(cy + rr * Math.sin(a));
+  }
+  for (let y = Math.trunc(cy - r) - 1; y <= Math.trunc(cy + r) + 1; y++)
+    for (let x = Math.trunc(cx - r) - 1; x <= Math.trunc(cx + r) + 1; x++) {
+      let n = 0;
+      for (let j = 0; j < 4; j++)
+        for (let i = 0; i < 4; i++) {
+          const sx = x + (i + 0.5) / 4, sy = y + (j + 0.5) / 4;
+          let inside = false;
+          for (let a = 0, b = 9; a < 10; b = a++)
+            if ((py[a] > sy) !== (py[b] > sy) && sx < (px[b] - px[a]) * (sy - py[a]) / (py[b] - py[a]) + px[a]) inside = !inside;
+          if (inside) n++;
+        }
+      if (n) scr.blend(x, y, c, Math.trunc(n * 255 / 16));
+    }
+}
+/* The top bar as the three buttons above the screen (mask: 1 left, 2 middle, 4 right). */
+function drawBarKeys(scr, th, mask) {
+  scr.fill(0, 0, W, BAR_TOP_H, th.SHIFT_BAR_BG, 255);
+  scr.fill(0, BAR_TOP_H - 1, W, 1, th.SHIFT_BAR_LINE, 255);
+  for (let k = 0; k < 3; k++) {
+    if (!(mask >> k & 1)) continue;
+    scr.fill(KX[k], 2, KW[k], SKEY_H, th.SHIFT_BAR_KEY, 255);
+    for (let y = 0; y < SKEY_H; y++)
+      for (let i = 0; i < KW[k]; i++) {
+        const q = i < SKEY_EDGE ? SKEY.left[y][i] : i >= KW[k] - SKEY_EDGE ? SKEY.right[y][i - (KW[k] - SKEY_EDGE)] : SKEY.mid[y];
+        if (q[1]) scr.blend(KX[k] + i, 2 + y, (q[0] << 16) | (q[0] << 8) | q[0], q[1]);
+      }
+  }
+}
+/* shift: null, or { fav: the system shown is a favourite, favOnly, list } */
+function drawTopBar(scr, th, countdown, shift) {
+  if (shift) {
+    drawBarKeys(scr, th, 7);
+    drawStar(scr, KX[0] + KW[0] / 2, 22.5, 9, shift.fav ? th.FAVOURITE_STAR : th.SHIFT_BAR_TEXT);
+    textCenter(scr, F.label, KX[1] + Math.trunc(KW[1] / 2), 27, shift.favOnly ? "Show all" : "Favourites", KW[1] - 10, th.SHIFT_BAR_TEXT);
+    textCenter(scr, F.label, KX[2] + Math.trunc(KW[2] / 2), 27, shift.list ? "Full screen" : "List view", KW[2] - 10, th.SHIFT_BAR_TEXT);
+    return;
+  }
+  scr.fill(0, 0, W, BAR_TOP_H, th.TOP_BAR_BG, pct(th.TOP_BAR_OPACITY));
+  scr.fill(0, BAR_TOP_H - 1, W, 1, th.TOP_BAR_LINE, 255);
   if (countdown >= 0) {
     const s = "Auto start in " + countdown + " s";
     drawText(scr, F.label, W - 14 - textW(F.label, s), 28, s, th.TOP_BAR_COUNTDOWN);
   }
-  scr.fill(0, H - BAR, W, BAR, th.BOTTOM_BAR_BG, pct(th.BOTTOM_BAR_OPACITY));
-  scr.fill(0, H - BAR, W, 2, th.BOTTOM_BAR_LINE, 255);
-  textCenter(scr, F.name, W / 2, H - 25, entryLabel(entry), W - 64, th.BOTTOM_BAR_NAME);
-  const info = (idx + 1) + " / " + n + "   ·   turn to browse   ·   push to start";
-  textCenter(scr, F.small, W / 2, H - 8, info, W - 16, th.BOTTOM_BAR_INFO);
-  if (n > 1) { scr.chevron(14.5, H - 29.5, ARROW_H, ARROW_SW, -1, th.BOTTOM_BAR_ARROWS); scr.chevron(W - 13.5, H - 29.5, ARROW_H, ARROW_SW, +1, th.BOTTOM_BAR_ARROWS); }
+  drawText(scr, F.name, 14, 28, "SampleBoot", th.TOP_BAR_TITLE);
+}
+function drawArrows(scr, th, n) {
+  if (n < 2) return;
+  const cy = (BAR_BOT_Y + H) / 2;
+  scr.chevron(ARROW_X, cy, ARROW_H, ARROW_SW, -1, th.BOTTOM_BAR_ARROWS);
+  scr.chevron(W - ARROW_X, cy, ARROW_H, ARROW_SW, +1, th.BOTTOM_BAR_ARROWS);
+}
+/* The name in the bottom bar, with a star before it for a favourite. */
+function drawBarName(scr, th, entry) {
+  if (entry.fav) {
+    const nm = fit(F.title, entryLabel(entry), W - 64 - 18), tw = textW(F.title, nm), x0 = Math.trunc((W - tw - 16) / 2);
+    drawStar(scr, x0 + 6, H - 30, 6.5, th.FAVOURITE_STAR);
+    drawText(scr, F.title, x0 + 16, H - 25, nm, th.BOTTOM_BAR_NAME);
+  } else textCenter(scr, F.title, W / 2, H - 25, entryLabel(entry), W - 64, th.BOTTOM_BAR_NAME);
+}
+const infoLine = (idx, n) => (idx + 1) + " / " + n + "   ·   turn to browse   ·   push to start";
+function drawMenu(scr, th, entry, idx, n, countdown, shift) {
+  drawBg(scr, th, entry);
+  drawTopBar(scr, th, countdown, shift);
+  scr.fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.BOTTOM_BAR_BG, pct(th.BOTTOM_BAR_OPACITY));
+  scr.fill(0, BAR_BOT_Y, W, 1, th.BOTTOM_BAR_LINE, 255);
+  drawBarName(scr, th, entry);
+  textCenter(scr, F.small, W / 2, H - 8, infoLine(idx, n), W - 16, th.BOTTOM_BAR_INFO);
+  drawArrows(scr, th, n);
+}
+/* List view: one system per row, the chosen one highlighted. */
+function drawList(scr, th, list, sel, countdown) {
+  scr.clear(th.LIST_BG);
+  const n = list.length, rows = Math.trunc((BAR_BOT_Y - BAR_TOP_H) / LIST_ROW);
+  const yPad = Math.trunc((BAR_BOT_Y - BAR_TOP_H - rows * LIST_ROW) / 2);
+  let first = sel - Math.trunc(rows / 2);
+  if (first > n - rows) first = n - rows;
+  if (first < 0) first = 0;
+  for (let r = 0; r < rows && first + r < n; r++) {
+    const i = first + r, y = BAR_TOP_H + yPad + r * LIST_ROW;
+    let c = th.LIST_TEXT;
+    if (i === sel) { scr.fill(0, y, W, LIST_ROW, th.LIST_SELECTED_BG, 255); c = th.LIST_SELECTED_TEXT; }
+    drawText(scr, F.label, 14, y + 18, fit(F.label, entryLabel(list[i]), W - 28 - 26), c);
+    if (list[i].fav) drawStar(scr, W - 22.5, y + 12.5, 6.5, i === sel ? th.LIST_SELECTED_TEXT : th.FAVOURITE_STAR);
+  }
+  if (n > rows) {
+    const track = rows * LIST_ROW, y0 = BAR_TOP_H + yPad;
+    const h = Math.max(8, Math.trunc(track * rows / n)), y = y0 + Math.trunc((track - h) * first / (n - rows));
+    scr.fill(W - 5, y0, 2, track, th.LIST_INFO, 90);
+    scr.fill(W - 6, y, 4, h, th.LIST_INFO, 255);
+  }
+  scr.fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.BOTTOM_BAR_BG, 255);
+  scr.fill(0, BAR_BOT_Y, W, 1, th.BOTTOM_BAR_LINE, 255);
+  textCenter(scr, F.small, W / 2, H - 19, infoLine(sel, n), W - 60, th.BOTTOM_BAR_INFO);
+  drawArrows(scr, th, n);
+  drawTopBar(scr, th, countdown, null);
+}
+/* The pad keypad, as draw_keypad(): "sa" typed, "m" being tapped on its key. */
+const KP_KEYS = ["CLR", "abc", "def", "DEL", "ghi", "jkl", "mno", "", "pqrs", "tuv", "wxyz", "123", "SPACE", "SPACE", "SPACE", "."];
+function drawKeypad(scr, th, match, countdown) {
+  scr.fill(0, BAR_TOP_H, W, BAR_BOT_Y - BAR_TOP_H, th.KEYPAD_BG, 255);
+  const FY = 49, GY = 79, ROW = 27, base = FY + 18;
+  scr.fill(2, FY, W - 4, 26, th.KEYPAD_FIELD_BG, 255);
+  let x = 9;
+  drawText(scr, F.label, x, base, "sa", th.KEYPAD_FIELD_TEXT); x += textW(F.label, "sa");
+  const w = textW(F.label, "m");
+  scr.fill(x, FY + 4, w + 2, 18, th.KEYPAD_PRESSED, 255);
+  drawText(scr, F.label, x + 1, base, "m", th.KEYPAD_PRESSED_TEXT);
+  if (countdown >= 0) { const t = countdown + " s"; drawText(scr, F.small, W - 9 - textW(F.small, t), base - 1, t, th.KEYPAD_ACTION); }
+  for (let r = 0; r < 4; r++)
+    for (let c = 0; c < 4; c++) {
+      const i = r * 4 + c, x0 = 2 + Math.trunc(c * 319 / 4), x1 = 2 + Math.trunc((c + 1) * 319 / 4) - 3, y0 = GY + r * (ROW + 2);
+      const hit = i === 6, act = [0, 3, 7, 11].includes(i);
+      const fg = hit ? th.KEYPAD_PRESSED_TEXT : act ? th.KEYPAD_ACTION : th.KEYPAD_TEXT;
+      scr.fill(x0, y0, x1 - x0, ROW, hit ? th.KEYPAD_PRESSED : th.KEYPAD_KEY, 255);
+      if (!hit) scr.fill(x0, y0, x1 - x0, 1, 0xffffff, 14);
+      if (i === 7) {
+        const cx = Math.trunc((x0 + x1) / 2), cy = y0 + Math.trunc(ROW / 2);
+        scr.fill(cx - 8, cy - 1, 14, 2, fg, 255); scr.chevron(cx + 4.5, cy, 10, 1.7, +1, fg);
+      } else textCenter(scr, F.label, Math.trunc((x0 + x1) / 2), y0 + 18, KP_KEYS[i], x1 - x0 - 4, fg);
+    }
+  scr.fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.BOTTOM_BAR_BG, 255);
+  scr.fill(0, BAR_BOT_Y, W, 1, th.BOTTOM_BAR_LINE, 255);
+  drawBarName(scr, th, match);
+  textCenter(scr, F.small, W / 2, H - 8, infoLine(0, 1), W - 16, th.BOTTOM_BAR_INFO);
+  drawBarKeys(scr, th, 5);
+  textCenter(scr, F.label, KX[0] + Math.trunc(KW[0] / 2), 27, "Cancel", KW[0] - 10, th.SHIFT_BAR_TEXT);
+  textCenter(scr, F.label, KX[2] + Math.trunc(KW[2] / 2), 27, "Done", KW[2] - 10, th.SHIFT_BAR_TEXT);
+  textCenter(scr, F.label, KX[1] + Math.trunc(KW[1] / 2), 27, "1 found", KW[1] - 6, th.KEYPAD_ACTION);
+}
+/* The options (SHIFT + push the wheel): the first rows, the first one changing. */
+function drawOptions(scr, th, vals) {
+  scr.fill(0, BAR_TOP_H, W, BAR_BOT_Y - BAR_TOP_H, th.LIST_BG, 255);
+  const rows = [["View", vals.view], ["Sort order", vals.sort], ["Countdown", vals.timeout], ["Countdown after browsing", vals.browse], ["Beeps", vals.beep], ["Splash screen", vals.splash]];
+  const nAll = 12, yPad = Math.trunc((BAR_BOT_Y - BAR_TOP_H - 6 * LIST_ROW) / 2);
+  rows.forEach(([lab, v], r) => {
+    const y = BAR_TOP_H + yPad + r * LIST_ROW;
+    let c = th.LIST_TEXT;
+    if (r === 0) { scr.fill(0, y, W, LIST_ROW, th.LIST_SELECTED_BG, 255); c = th.LIST_SELECTED_TEXT; }
+    const vw = textW(F.label, v);
+    let vx = W - 18 - vw;
+    if (r === 0) {
+      vx = W - 32 - vw;
+      scr.fill(vx - 18, y + 3, vw + 36, LIST_ROW - 6, th.KEYPAD_PRESSED, 255);
+      scr.chevron(vx - 10, y + 12.5, 9, 1.4, -1, th.KEYPAD_PRESSED_TEXT);
+      scr.chevron(vx + vw + 10, y + 12.5, 9, 1.4, +1, th.KEYPAD_PRESSED_TEXT);
+      drawText(scr, F.label, vx, y + 18, v, th.KEYPAD_PRESSED_TEXT);
+    } else drawText(scr, F.label, vx, y + 18, v, th.LIST_INFO);
+    drawText(scr, F.label, 14, y + 18, fit(F.label, lab, vx - 14 - 26), c);
+  });
+  const track = 6 * LIST_ROW, y0 = BAR_TOP_H + yPad, h = Math.trunc(track * 6 / nAll);
+  scr.fill(W - 5, y0, 2, track, th.LIST_INFO, 90);
+  scr.fill(W - 6, y0, 4, h, th.LIST_INFO, 255);
+  scr.fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.BOTTOM_BAR_BG, 255);
+  scr.fill(0, BAR_BOT_Y, W, 1, th.BOTTOM_BAR_LINE, 255);
+  textCenter(scr, F.label, W / 2, H - 25, "One system per screen, or a list", W - 20, th.BOTTOM_BAR_NAME);
+  textCenter(scr, F.small, W / 2, H - 8, "turn to change   ·   push to keep", W - 16, th.BOTTOM_BAR_INFO);
+  drawBarKeys(scr, th, 1);
+  textCenter(scr, F.label, KX[0] + Math.trunc(KW[0] / 2), 27, "Back", KW[0] - 10, th.SHIFT_BAR_TEXT);
+  const cx = KX[1] + Math.trunc(KW[1] / 2);
+  textCenter(scr, F.label, cx, 27, "Options", KW[1] - 10, th.SHIFT_BAR_TEXT);
+  for (let k = 0, x0 = cx - Math.trunc((3 * 7 - 2) / 2); k < 3; k++) scr.fill(x0 + k * 7, 34, 5, 2, th.SHIFT_BAR_TEXT, k === 0 ? 255 : 32);
+  const ver = "v" + VERSION;
+  drawText(scr, F.small, W - 12 - textW(F.small, ver), 27, ver, th.TOP_BAR_COUNTDOWN);
 }
 function drawConfirm(scr, th, entry, idx, n, left) {
-  drawMenu(scr, th, entry, idx, n, -1);
+  drawMenu(scr, th, entry, idx, n, -1, null);
   scr.fill(0, 0, W, H, th.POPUP_SHADE, pct(th.POPUP_SHADE_OPACITY));
   const x0 = 24, y0 = 52, w = W - 48, h = 136;
   scr.fill(x0, y0, w, h, th.POPUP_BORDER, 255);
@@ -306,8 +475,8 @@ function drawMessage(scr, th, msg) {
 }
 function drawStarting(scr, th, entry) {
   drawBg(scr, th, entry);
-  scr.fill(0, H - BAR, W, BAR, th.BOTTOM_BAR_BG, pct(th.BOTTOM_BAR_OPACITY));
-  scr.fill(0, H - BAR, W, 2, th.BOTTOM_BAR_LINE, 255);
+  scr.fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.BOTTOM_BAR_BG, pct(th.BOTTOM_BAR_OPACITY));
+  scr.fill(0, BAR_BOT_Y, W, 1, th.BOTTOM_BAR_LINE, 255);
   textCenter(scr, F.name, W / 2, H - 17, "Starting " + entryLabel(entry), W - 24, th.BOTTOM_BAR_NAME);
 }
 
@@ -357,6 +526,22 @@ function drawSplash(scr, img, rows) {
     for (let x = 0; x < W; x++) { scr.p[y * W + x] = img[y * W + x]; scr.blend(x, y, beam, 110); }
 }
 
+/* "bands", as splash_frame_bands(): the logo in steps under a glowing scan line. */
+function drawSplashBands(scr, img, rows, beamA, beam) {
+  const bg = img[0];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) scr.p[y * W + x] = y < rows ? img[y * W + x] : bg;
+  if (beamA <= 0) return;
+  const y0 = rows < H - 3 ? rows : H - 3;
+  for (let d = -12; d <= 14; d++) {
+    const y = y0 + d;
+    if (y < 0 || y >= H) continue;
+    const e = d < 0 ? -d : d - 2;
+    let a = d >= 0 && d < 3 ? 255 : Math.trunc(150 * Math.exp(-(e * e) / 32));
+    a = Math.trunc(a * beamA / 255);
+    for (let x = 0; x < W; x++) scr.blend(x, y, beam, a);
+  }
+}
+
 /* The panel shows RGB565: the kernel keeps the top 5/6/5 bits of each channel. */
 function to565(c) {
   const r = (c >> 16 & 255) >> 3, g = (c >> 8 & 255) >> 2, b = (c & 255) >> 3;
@@ -374,7 +559,12 @@ const BEHAVIOUR = [
   ["GRACE", 15, 600, "Seconds a system gets to start. If none is running by then, the stock Akai app is started instead."],
   ["BOOT_HISTORY", 0, 100, "How many boots are kept in autorun/sampleboot/boot-history.log, each one with its date, for comparing tests. 0 keeps none; last-boot.log always holds the last boot."],
 ];
-const SPLASH_HELP = "The picture shown for a moment at power-on, before the menu. It appears line by line, as on an old screen. “custom” shows your own 320×240 image: put it in autorun/sampleboot/ as splash-custom.png.";
+const SELECTS = {
+  VIEW: [["carousel", "list"], "How the menu starts: one system per screen (carousel) or a list. SHIFT + B3 switches on the MPC; the last choice made there is kept and wins over this."],
+  SORT: [["az", "za"], "Order of the systems: A-Z or Z-A. The stock firmware stays first. Also in the options on the MPC."],
+  SPLASH_STYLE: [["bands", "lines"], "How the splash appears: “bands”, in steps under a glowing scan line (its colour is SPLASH_BEAM, under Style), or “lines”, line by line as in SampleBoot 1.0."],
+};
+const SPLASH_HELP = "The picture shown for a moment at power-on, before the menu. “custom” shows your own 320×240 image: put it in autorun/sampleboot/ as splash-custom.png.";
 const SPLASH_TIME_HELP = "Seconds the splash stays on screen, 1–10. Turning or pushing the encoder skips it.";
 const SPLASH_CHOICES = ["dark", "light", "off", "custom"];
 const STYLE = [
@@ -411,6 +601,35 @@ const STYLE = [
     ["SWITCHOFF_BG", "c", "Background of the screen."],
     ["SWITCHOFF_TEXT", "c", "The text."],
   ]],
+  ["List view, options and themes on the MPC", [
+    ["LIST_BG", "c", "Background of the list."],
+    ["LIST_TEXT", "c", "Names of the systems, and of the settings."],
+    ["LIST_SELECTED_BG", "c", "The chosen row."],
+    ["LIST_SELECTED_TEXT", "c", "The name on the chosen row."],
+    ["LIST_INFO", "c", "The scroll bar, and the values of the settings."],
+  ]],
+  ["SHIFT bar (while SHIFT is held) and the keys of the keypad and the options", [
+    ["SHIFT_BAR_BG", "c", "Background around the keys."],
+    ["SHIFT_BAR_KEY", "c", "Colour of the keys: their light and shadow go over it."],
+    ["SHIFT_BAR_TEXT", "c", "Labels on the keys."],
+    ["SHIFT_BAR_LINE", "c", "Line along the lower edge of the bar."],
+  ]],
+  ["Favourites", [
+    ["FAVOURITE_STAR", "c", "The star before a favourite's name, and on the SHIFT key when the system is a favourite."],
+  ]],
+  ["Keypad (striking a pad: filter by name)", [
+    ["KEYPAD_BG", "c", "Background behind the keys."],
+    ["KEYPAD_KEY", "c", "The keys."],
+    ["KEYPAD_TEXT", "c", "Letters and digits."],
+    ["KEYPAD_ACTION", "c", "CLR, DEL, the arrow, 123/ABC, and the hints."],
+    ["KEYPAD_PRESSED", "c", "The key just struck and the letter being tapped; also the value being changed in the options."],
+    ["KEYPAD_PRESSED_TEXT", "c", "Their text."],
+    ["KEYPAD_FIELD_BG", "c", "The field with the letters typed."],
+    ["KEYPAD_FIELD_TEXT", "c", "Its text and cursor."],
+  ]],
+  ["Splash", [
+    ["SPLASH_BEAM", "c", "The scan line of the “bands” animation."],
+  ]],
 ];
 const COLOUR_KEYS = STYLE.flatMap(g => g[1].map(f => f[0]));
 
@@ -429,44 +648,8 @@ function parseConf(text) {
 const ORIGINAL = parseConf(ORIGINAL_CONF);
 const KNOWN = new Set(Object.keys(ORIGINAL));
 
-const THEMES = {
-  "Original": {},
-  "Blue & Gold": {
-    TOP_BAR_BG: "#102A5C", TOP_BAR_OPACITY: "100", TOP_BAR_LINE: "#FFC000", TOP_BAR_TITLE: "#FFC000", TOP_BAR_COUNTDOWN: "#9FD3FF",
-    BOTTOM_BAR_BG: "#102A5C", BOTTOM_BAR_OPACITY: "100", BOTTOM_BAR_LINE: "#FFC000", BOTTOM_BAR_NAME: "#FFC000", BOTTOM_BAR_INFO: "#9FD3FF", BOTTOM_BAR_ARROWS: "#FFC000",
-    TEMPLATE_BG: "#0B1A33", TEMPLATE_TEXT: "#FFFFFF", TEMPLATE_SUBTEXT: "#9FD3FF",
-    POPUP_SHADE: "#000000", POPUP_SHADE_OPACITY: "70", POPUP_BG: "#102A5C", POPUP_BORDER: "#FFC000", POPUP_TITLE: "#FFC000", POPUP_TEXT: "#FFFFFF", POPUP_INFO: "#9FD3FF",
-    SWITCHOFF_BG: "#0B1A33", SWITCHOFF_TEXT: "#FFC000",
-  },
-  "High Contrast": {
-    TOP_BAR_BG: "#000000", TOP_BAR_OPACITY: "100", TOP_BAR_LINE: "#FFFFFF", TOP_BAR_TITLE: "#FFFFFF", TOP_BAR_COUNTDOWN: "#FFFF00",
-    BOTTOM_BAR_BG: "#000000", BOTTOM_BAR_OPACITY: "100", BOTTOM_BAR_LINE: "#FFFFFF", BOTTOM_BAR_NAME: "#FFFFFF", BOTTOM_BAR_INFO: "#FFFFFF", BOTTOM_BAR_ARROWS: "#FFFF00",
-    TEMPLATE_BG: "#000000", TEMPLATE_TEXT: "#FFFFFF", TEMPLATE_SUBTEXT: "#FFFF00",
-    POPUP_SHADE: "#000000", POPUP_SHADE_OPACITY: "90", POPUP_BG: "#000000", POPUP_BORDER: "#FFFFFF", POPUP_TITLE: "#FFFFFF", POPUP_TEXT: "#FFFFFF", POPUP_INFO: "#FFFF00",
-    SWITCHOFF_BG: "#000000", SWITCHOFF_TEXT: "#FFFFFF",
-  },
-  "Green Terminal": {
-    TOP_BAR_BG: "#001A00", TOP_BAR_OPACITY: "85", TOP_BAR_LINE: "#00FF41", TOP_BAR_TITLE: "#00FF41", TOP_BAR_COUNTDOWN: "#00B32C",
-    BOTTOM_BAR_BG: "#001A00", BOTTOM_BAR_OPACITY: "85", BOTTOM_BAR_LINE: "#00FF41", BOTTOM_BAR_NAME: "#00FF41", BOTTOM_BAR_INFO: "#00B32C", BOTTOM_BAR_ARROWS: "#00FF41",
-    TEMPLATE_BG: "#000000", TEMPLATE_TEXT: "#00FF41", TEMPLATE_SUBTEXT: "#00B32C",
-    POPUP_SHADE: "#000000", POPUP_SHADE_OPACITY: "80", POPUP_BG: "#001A00", POPUP_BORDER: "#00FF41", POPUP_TITLE: "#00FF41", POPUP_TEXT: "#00FF41", POPUP_INFO: "#00B32C",
-    SWITCHOFF_BG: "#000000", SWITCHOFF_TEXT: "#00FF41",
-  },
-  "Calculator LCD": {
-    TOP_BAR_BG: "#9EAD86", TOP_BAR_OPACITY: "92", TOP_BAR_LINE: "#2B3326", TOP_BAR_TITLE: "#1E241B", TOP_BAR_COUNTDOWN: "#3D4836",
-    BOTTOM_BAR_BG: "#9EAD86", BOTTOM_BAR_OPACITY: "92", BOTTOM_BAR_LINE: "#2B3326", BOTTOM_BAR_NAME: "#1E241B", BOTTOM_BAR_INFO: "#3D4836", BOTTOM_BAR_ARROWS: "#1E241B",
-    TEMPLATE_BG: "#9EAD86", TEMPLATE_TEXT: "#1E241B", TEMPLATE_SUBTEXT: "#3D4836",
-    POPUP_SHADE: "#2B3326", POPUP_SHADE_OPACITY: "60", POPUP_BG: "#9EAD86", POPUP_BORDER: "#1E241B", POPUP_TITLE: "#1E241B", POPUP_TEXT: "#1E241B", POPUP_INFO: "#3D4836",
-    SWITCHOFF_BG: "#9EAD86", SWITCHOFF_TEXT: "#1E241B",
-  },
-  "Synthwave": {
-    TOP_BAR_BG: "#1A0633", TOP_BAR_OPACITY: "80", TOP_BAR_LINE: "#FF2E97", TOP_BAR_TITLE: "#FF71CE", TOP_BAR_COUNTDOWN: "#01CDFE",
-    BOTTOM_BAR_BG: "#1A0633", BOTTOM_BAR_OPACITY: "80", BOTTOM_BAR_LINE: "#FF2E97", BOTTOM_BAR_NAME: "#FFFFFF", BOTTOM_BAR_INFO: "#01CDFE", BOTTOM_BAR_ARROWS: "#FF71CE",
-    TEMPLATE_BG: "#12002B", TEMPLATE_TEXT: "#FF71CE", TEMPLATE_SUBTEXT: "#01CDFE",
-    POPUP_SHADE: "#12002B", POPUP_SHADE_OPACITY: "75", POPUP_BG: "#1A0633", POPUP_BORDER: "#FF2E97", POPUP_TITLE: "#FF71CE", POPUP_TEXT: "#FFFFFF", POPUP_INFO: "#01CDFE",
-    SWITCHOFF_BG: "#12002B", SWITCHOFF_TEXT: "#FF71CE",
-  },
-};
+/* The ready-made themes: the files in card/themes/, as the MPC lists them. */
+const THEMES = Object.fromEntries(Object.entries(THEME_FILES).map(([n, text]) => [n, parseConf(text)]));
 
 let values = { ...ORIGINAL };
 let extraLines = [];            // unknown KEY= lines from a pasted file, kept at the end
@@ -506,6 +689,12 @@ function makeField(container, key, kind, help, min, max) {
     ctl.append(sel);
     sel.addEventListener("change", () => { values[key] = sel.value; sync(key); update(); playSplash(); });
     fieldEls[key] = { div, kind, sel };
+  } else if (kind === "sel") {
+    const sel = document.createElement("select");
+    for (const o of SELECTS[key][0]) { const op = document.createElement("option"); op.value = op.textContent = o; sel.append(op); }
+    ctl.append(sel);
+    sel.addEventListener("change", () => { values[key] = sel.value; update(); if (key === "SPLASH_STYLE") playSplash(); });
+    fieldEls[key] = { div, kind, sel };
   } else {
     const range = kind === "o" ? document.createElement("input") : null;
     if (range) { range.type = "range"; range.min = 0; range.max = 100; ctl.append(range); }
@@ -521,6 +710,7 @@ function makeField(container, key, kind, help, min, max) {
 function sync(key, fromText) {
   const e = fieldEls[key], v = (values[key] ?? "").toString();
   if (!e) return;
+  if (e.kind === "sel") { e.sel.value = selectValue(key); return; }
   if (e.kind === "s") {
     const ok = /^[A-Za-z0-9._-]+$/.test(v);
     if (ok && ![...e.sel.options].some(o => o.value === v)) {
@@ -555,8 +745,11 @@ function syncAll() { for (const k of Object.keys(fieldEls)) sync(k); }
 function buildFields() {
   const b = document.getElementById("behaviour");
   for (const [k, min, max, help] of BEHAVIOUR) makeField(b, k, "n", help, min, max);
+  makeField(b, "VIEW", "sel", SELECTS.VIEW[1]);
+  makeField(b, "SORT", "sel", SELECTS.SORT[1]);
   const sp = document.getElementById("splashCard");
   makeField(sp, "SPLASH", "s", SPLASH_HELP);
+  makeField(sp, "SPLASH_STYLE", "sel", SELECTS.SPLASH_STYLE[1]);
   makeField(sp, "SPLASH_TIME", "n", SPLASH_TIME_HELP, 1, 10);
   const st = document.getElementById("style");
   for (const [title, fields] of STYLE) {
@@ -573,6 +766,7 @@ function behaviourValue(k) {
   const e = BEHAVIOUR.find(x => x[0] === k), v = values[k], n = Number(v);
   return v !== "" && Number.isInteger(n) && n >= e[1] && n <= e[2] ? String(n) : ORIGINAL[k];
 }
+function selectValue(k) { const v = values[k]; return SELECTS[k][0].includes(v) ? v : ORIGINAL[k]; }
 function splashValue() { const v = values.SPLASH ?? ""; return /^[A-Za-z0-9._-]+$/.test(v) ? v : ORIGINAL.SPLASH; }
 function splashTime() {
   const v = values.SPLASH_TIME, n = Number(v);
@@ -588,6 +782,7 @@ function outputText() {
     if (BEHAVIOUR.some(x => x[0] === key)) v = behaviourValue(key);
     else if (key === "SPLASH") v = '"' + splashValue() + '"';
     else if (key === "SPLASH_TIME") v = String(splashTime());
+    else if (key in SELECTS) v = oldv.startsWith('"') ? '"' + selectValue(key) + '"' : selectValue(key);
     else if (key in th) v = key.endsWith("_OPACITY") ? String(th[key]) : '"' + hex(th[key]) + '"';
     else return line;
     /* keep the comments in their column */
@@ -603,7 +798,11 @@ function outputText() {
 const SCREENS = [
   ["splash", "Splash screen (at power-on)"],
   ["menuTitle", "Menu – a system without an image (title screen)"],
-  ["menuImage", "Menu – a system with its image"],
+  ["menuImage", "Menu – a system with its image, a favourite"],
+  ["list", "List view (SHIFT + B3)"],
+  ["shift", "SHIFT held: what B1, B2 and B3 do"],
+  ["keypad", "Keypad: striking a pad filters by name"],
+  ["options", "Options (SHIFT + push the wheel)"],
   ["confirm", "Switch-off question (POWER pressed)"],
   ["starting", "Starting the chosen system"],
   ["off", "Switching off"],
@@ -631,24 +830,39 @@ function paint(id, scr) {
 function update() {
   const th = themeObject();
   const t = behaviourValue("TIMEOUT"), countdown = Number(t) > 0 ? Number(t) : -1;
-  const n = 10;
   const stock = { stock: true, fw: "1.3.0.12", pix: null };
   const name = document.getElementById("osname").value || "CustomOS v1.0";
-  const os = { label: name, pix: testPix };
+  const os = { label: name, pix: testPix, fav: true };
+  const za = selectValue("SORT") === "za";
+  let list = [{ label: "Melodee 0.18.1", fav: true }, { label: "MPC 600 S v2.2L" }, { label: "MPC Simple" }, os,
+              { label: "Rhythmer OS 0.4.0" }, { label: "SampQOL OS 0.5.2", fav: true }, { label: "Am MOD r32e1" }, { label: "DFOS V.0.4.4" }];
+  list.sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" }) * (za ? -1 : 1));
+  list = [stock, ...list];
+  const n = list.length, at = list.indexOf(os);
   let s;
-  s = new Screen(); drawMenu(s, th, stock, 0, n, countdown); paint("menuTitle", s);
-  s = new Screen(); drawMenu(s, th, os, 2, n, countdown); paint("menuImage", s);
-  s = new Screen(); drawConfirm(s, th, os, 2, n, CONFIRM_S); paint("confirm", s);
+  s = new Screen(); drawMenu(s, th, stock, 0, n, countdown, null); paint("menuTitle", s);
+  s = new Screen(); drawMenu(s, th, os, at, n, countdown, null); paint("menuImage", s);
+  s = new Screen(); drawList(s, th, list, at, countdown); paint("list", s);
+  s = new Screen(); drawMenu(s, th, os, at, n, countdown, { fav: true, favOnly: false, list: false }); paint("shift", s);
+  s = new Screen(); drawKeypad(s, th, { label: "SampQOL OS 0.5.2", fav: true }, countdown); paint("keypad", s);
+  const bv = k => behaviourValue(k);
+  s = new Screen(); drawOptions(s, th, {
+    view: selectValue("VIEW") === "list" ? "List" : "Full screen", sort: za ? "Z-A" : "A-Z",
+    timeout: Number(bv("TIMEOUT")) > 0 ? bv("TIMEOUT") + " s" : "Off", browse: bv("TIMEOUT_BROWSE") + " s",
+    beep: Number(bv("BEEP")) > 0 ? bv("BEEP") + " %" : "Off",
+    splash: { dark: "Dark", light: "Light", off: "Off" }[splashValue()] || splashValue(),
+  }); paint("options", s);
+  s = new Screen(); drawConfirm(s, th, os, at, n, CONFIRM_S); paint("confirm", s);
   s = new Screen(); drawStarting(s, th, os); paint("starting", s);
   s = new Screen(); drawMessage(s, th, "Switching off…"); paint("off", s);
-  if (!splashTimer) paintSplash(H);
+  if (!splashTimer) paintSplash(H, 0);
   document.getElementById("output").value = outputText();
 }
 
 /* ---- splash preview ---- */
 const splashPix = {};
 let splashTimer = 0;
-function paintSplash(rows) {
+function paintSplash(rows, beamA) {
   const s = new Screen(), name = splashValue(), img = splashPix[name];
   if (name === "off") {
     s.clear(0x000000);
@@ -656,19 +870,25 @@ function paintSplash(rows) {
   } else if (!img) {
     s.clear(0x000000);
     textCenter(s, F.label, W / 2, H / 2 + 5, `Your image: splash-${name}.png`, W - 24, 0x8a8a94);
-  } else drawSplash(s, img, rows);
+  } else if (selectValue("SPLASH_STYLE") === "bands") drawSplashBands(s, img, rows, beamA, themeObject().SPLASH_BEAM);
+  else drawSplash(s, img, rows);
   paint("splash", s);
 }
 function playSplash() {
   cancelAnimationFrame(splashTimer); splashTimer = 0;
   const name = splashValue();
-  if (!splashPix[name]) { paintSplash(H); return; }
+  if (!splashPix[name]) { paintSplash(H, 0); return; }
+  const bands = selectValue("SPLASH_STYLE") === "bands", end = SPLASH_REVEAL + (bands ? SPLASH_FADE : 0);
   const t0 = performance.now();
   const step = () => {
     const t = (performance.now() - t0) / 1000;
-    const rows = t >= SPLASH_REVEAL ? H : Math.trunc(t / SPLASH_REVEAL * H);
-    paintSplash(rows);
-    splashTimer = rows < H ? requestAnimationFrame(step) : 0;
+    let rows, a = 0;
+    if (bands) {
+      rows = Math.trunc(H * (t >= SPLASH_REVEAL ? SPLASH_BANDS : Math.trunc(t / SPLASH_REVEAL * SPLASH_BANDS)) / SPLASH_BANDS);
+      a = t < SPLASH_REVEAL ? 255 : Math.max(0, Math.trunc(255 * (1 - (t - SPLASH_REVEAL) / SPLASH_FADE)));
+    } else rows = t >= SPLASH_REVEAL ? H : Math.trunc(t / SPLASH_REVEAL * H);
+    paintSplash(rows, a);
+    splashTimer = t < end ? requestAnimationFrame(step) : 0;
   };
   step();
 }
@@ -750,6 +970,21 @@ function buildPresets() {
     box.append(b);
   }
 }
+function themeText(name) {
+  const th = themeObject();
+  const lines = [`# SampleBoot theme "${name}", made with tools/theme-editor.html. Put it in`,
+                 "# autorun/sampleboot/themes/: the options on the MPC list it (SHIFT + push the wheel, then B2).", ""];
+  for (const k of COLOUR_KEYS) lines.push(k + "=" + (k.endsWith("_OPACITY") ? th[k] : '"' + hex(th[k]) + '"'));
+  return lines.join("\n") + "\n";
+}
+document.getElementById("saveThemeBtn").addEventListener("click", () => {
+  const name = (document.getElementById("themeName").value || "My theme").replace(/[\\/:*?"<>|]+/g, " ").trim() || "My theme";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([themeText(name)], { type: "text/plain" }));
+  a.download = name + ".conf";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
 document.getElementById("copyBtn").addEventListener("click", async () => {
   const ta = document.getElementById("output");
   try { await navigator.clipboard.writeText(ta.value); }
