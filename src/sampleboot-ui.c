@@ -59,7 +59,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev24"
+#define VERSION "1.1.0-dev25"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -826,17 +826,6 @@ static void draw_star(double cx, double cy, double r, uint32_t c) {
         }
 }
 
-/* The bottom bar as three boxes under K1, K2 and K3, shown for a moment while
- * a knob is turned: K2 sorts. */
-static double knobs_until;   /* now_s() before which the knob strip is shown */
-static void draw_knob_strip(void) {
-    fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, 255);
-    fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
-    for (int k = 1; k < 3; k++) fill(k * W / 3, BAR_BOT_Y + 8, 1, H - BAR_BOT_Y - 16, th.bot_line, 255);
-    int cx = W / 2;
-    text_center(&FONT_SMALL, cx, BAR_BOT_Y + 17, "K2  SORT", W / 3 - 8, th.bot_info);
-    text_center(&FONT_TITLE, cx, BAR_BOT_Y + 37, sort_mode == SORT_ZA ? "Z-A" : "A-Z", W / 3 - 8, th.bot_name);
-}
 static uint8_t *shift_png;   /* autorun/sampleboot/shift-keys.png, RGBA, 320 px wide: drawn over the keys instead of their usual light and shadow */
 
 static void load_shift_png(void) {
@@ -945,7 +934,6 @@ static void draw_list(int sel, int countdown) {
         fill(W - 5, y0, 2, track, th.list_info, 90);
         fill(W - 6, y, 4, h, th.list_info, 255);
     }
-    if (now_s() < knobs_until) { draw_knob_strip(); draw_top_bar(countdown); return; }
     fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, 255);
     fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
     snprintf(buf, sizeof buf, "%d / %d   \xc2\xb7   turn to browse   \xc2\xb7   push to start", sel + 1, n_entries);
@@ -1097,7 +1085,7 @@ static void draw_keypad(int sel, int countdown) {
             else text_center(&FONT_LABEL, (x0 + x1) / 2, y0 + 18, keys[i].label, x1 - x0 - 4, fg);
         }
     /* the bars */
-    if (now_s() < knobs_until) draw_knob_strip(); else draw_name_bar(sel);
+    draw_name_bar(sel);
     if (shift_held) { draw_top_bar(countdown); return; }
     draw_bar_keys(5);
     text_center(&FONT_LABEL, kx[0] + kw[0] / 2, 27, "Cancel", kw[0] - 10, th.shift_text);
@@ -1997,7 +1985,6 @@ static void draw_menu(int sel, int countdown) {
     draw_entry_bg(sel);
     draw_top_bar(countdown);
     /* bottom bar */
-    if (now_s() < knobs_until) { draw_knob_strip(); return; }
     fill(0, BAR_BOT_Y, W, H - BAR_BOT_Y, th.bot_bg, pct(th.bot_opacity));
     fill(0, BAR_BOT_Y, W, 1, th.bot_line, 255);
     if (entries[sel].fav) {
@@ -2604,7 +2591,6 @@ enum { EV_NONE, EV_NEXT, EV_PREV, EV_GO };
 static int m_status, m_need, m_n, m_sysex;
 static uint8_t m_d[2];
 static int m_button;   /* a button above the screen pressed with SHIFT held: 1 left, 2 middle, 3 right */
-static int m_k2 = -1, m_k2_ref = -1, m_k2_step;  /* K2: last value, value at the last step, steps to apply */
 static int m_opts;     /* SHIFT + wheel push: the options */
 static int m_kref[3] = {-1, -1, -1}, m_kd[3];   /* K1-K3: last value, turned since the last loop (raw units) */
 static int m_plain;    /* a button above the screen pressed without SHIFT: 1 left, 2 middle, 3 right */
@@ -2641,15 +2627,9 @@ static int midi_feed(uint8_t b, int *go) {
         int k = m_d[0] - 16;
         if (m_kref[k] >= 0) m_kd[k] += m_d[1] - m_kref[k];   /* the first value only takes hold of the knob */
         m_kref[k] = m_d[1];
-        if (k != 1) return 0;
+        return 0;
     }
-    if (m_status == 0xb0 && m_d[0] == 17) {                               /* K2, absolute 0-127 */
-        m_k2 = m_d[1];
-        if (m_k2_ref < 0) m_k2_ref = m_k2;          /* first value: only takes hold of the knob */
-        else if (m_k2 - m_k2_ref >= 6 || m_k2_ref - m_k2 >= 6) { m_k2_step += m_k2 > m_k2_ref ? 1 : -1; m_k2_ref = m_k2; }
-        if (!op_open) knobs_until = now_s() + 2.0;   /* in the options K2 turns green, not the sort */
-    }
-    else if ((m_status == 0x90 || m_status == 0x80) && m_d[0] == 49)        /* SHIFT, held */
+    if ((m_status == 0x90 || m_status == 0x80) && m_d[0] == 49)        /* SHIFT, held */
         shift_held = m_status == 0x90 && m_d[1] > 0;
     else if (m_status == 0x90 && m_d[1] > 0 && m_d[0] >= 12 && m_d[0] <= 14) {
         if (shift_held) m_button = m_d[0] - 11;       /* the three buttons above the screen */
@@ -3223,9 +3203,6 @@ int main(int argc, char **argv) {
         for (int i = 0; i < n_entries; i++) { draw_menu(i, opt_timeout); snprintf(p, sizeof p, "%s/list_%d.ppm", render_dir, i); save_ppm(p); }
         shift_held = 1; draw_menu(n_entries - 1, opt_timeout); snprintf(p, sizeof p, "%s/shift_list.ppm", render_dir); save_ppm(p);
         shift_held = 0; view_mode = VIEW_CAROUSEL;
-        knobs_until = 1e18; draw_menu(1, opt_timeout); snprintf(p, sizeof p, "%s/knobs_carousel.ppm", render_dir); save_ppm(p);
-        view_mode = VIEW_LIST; draw_menu(1, opt_timeout); snprintf(p, sizeof p, "%s/knobs_list.ppm", render_dir); save_ppm(p);
-        knobs_until = 0; view_mode = VIEW_CAROUSEL;
         shift_sel_fav = entries[2].fav; shift_held = 1; draw_menu(2, opt_timeout); snprintf(p, sizeof p, "%s/shift_fav.ppm", render_dir); save_ppm(p);
         shift_sel_fav = entries[4].fav; draw_menu(4, opt_timeout); snprintf(p, sizeof p, "%s/shift_fav_on.ppm", render_dir); save_ppm(p);
         shift_held = 0;
@@ -3312,7 +3289,7 @@ int main(int argc, char **argv) {
     (void)opt_hold_cs;
     double last_input = now_s(), confirm_since = -1, last_pwr = -10;
     int shown_sel = -1, shown_cd = -2, shown_fw = 0, shown_confirm = -1, go = 0, poweroff = 0;
-    int shown_shift = -1, shown_view = -1, shown_sort = -1, shown_knobs = -1, shown_favs = -1;
+    int shown_shift = -1, shown_view = -1, shown_sort = -1, shown_favs = -1;
     int browsed = 0, beeped = 0, reported = 0;
     double next_spk_poll = 0;    /* after the first turn the countdown is --timeout-browse */
     while (!go && !poweroff) {
@@ -3345,12 +3322,12 @@ int main(int argc, char **argv) {
         int strip = col_edit && t < col_strip_until;
         if (strip != shown_strip) { shown_strip = strip; op_ver++; }
         int has = n_entries > 0;
-        int knobs = t < knobs_until, favs = fav_only * 2 + (has && entries[sel].fav);
+        int favs = fav_only * 2 + (has && entries[sel].fav);
         shift_sel_fav = has && entries[sel].fav;
         static int shown_n = -1, shown_kp = -1, shown_toast = 0, shown_cs = -1;
         if (sel != shown_sel || cd != shown_cd || fw_done != shown_fw || confirm != shown_confirm ||
             shift_held != shown_shift || view_mode != shown_view || sort_mode != shown_sort ||
-            knobs != shown_knobs || favs != shown_favs || n_entries != shown_n || kp_ver + op_ver * 100000 != shown_kp ||
+            favs != shown_favs || n_entries != shown_n || kp_ver + op_ver * 100000 != shown_kp ||
             (t < toast_until) != shown_toast || cs_ver != shown_cs) {
             if (confirm) draw_confirm(sel, cd); else draw_menu(sel, cd);
             shown_toast = t < toast_until; shown_cs = cs_ver;
@@ -3358,7 +3335,7 @@ int main(int argc, char **argv) {
             present();
             shown_sel = sel; shown_cd = cd; shown_fw = fw_done; shown_confirm = confirm;
             shown_shift = shift_held; shown_view = view_mode; shown_sort = sort_mode;
-            shown_knobs = knobs; shown_favs = favs; shown_n = n_entries; shown_kp = kp_ver + op_ver * 100000;
+            shown_favs = favs; shown_n = n_entries; shown_kp = kp_ver + op_ver * 100000;
         }
         struct pollfd p[2]; int np = 0;
         if (midi >= 0) { p[np].fd = midi; p[np].events = POLLIN; np++; }
@@ -3366,7 +3343,7 @@ int main(int argc, char **argv) {
         int r = poll(p, (nfds_t)np, 100);
         if (r < 0 && errno != EINTR) { usleep(100000); continue; }
         int steps = 0, push = 0, power = 0, was_shift = shift_held;
-        m_button = 0; m_k2_step = 0; m_plain = 0; m_npad = 0; m_opts = 0;
+        m_button = 0; m_plain = 0; m_npad = 0; m_opts = 0;
         m_kd[0] = m_kd[1] = m_kd[2] = 0;
         for (int k = 0; k < np; k++) {
             if (!(p[k].revents & (POLLIN | POLLERR | POLLHUP))) continue;
@@ -3395,7 +3372,6 @@ int main(int argc, char **argv) {
         if (shift_held != was_shift) { last_input = now_s(); browsed = 1; }
         if (m_opts && !op_open && !kp_open) {             /* SHIFT + push: the options */
             op_open = 1; op_sel = 0; op_edit = 0; op_changed = 0; op_page = 0; op_ver++;
-            knobs_until = 0;
             logf_("options open");
             m_opts = 0;
         }
@@ -3506,14 +3482,6 @@ int main(int argc, char **argv) {
             sel = rebuild_view(id);
             write_menu_state(); last_input = now_s(); browsed = 1;
         }
-        if (m_k2_step && (m_k2_step & 1)) {                /* K2: A-Z or Z-A */
-            char id[256];
-            snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
-            sort_mode = sort_mode == SORT_ZA ? SORT_AZ : SORT_ZA;
-            sel = rebuild_view(id);
-            logf_("sort: %s", sort_mode == SORT_ZA ? "Z-A" : "A-Z");
-            write_menu_state();
-        }
         if (m_npad || (kp_open && m_plain)) {             /* the pad keypad and its filter */
             char id[256];
             snprintf(id, sizeof id, "%s", n_entries ? entries[sel].id : "");
@@ -3532,7 +3500,6 @@ int main(int argc, char **argv) {
             sel = rebuild_view(id);
             last_input = now_s(); browsed = 1;
         }
-        if (m_k2 >= 0 && t < knobs_until) { last_input = now_s(); browsed = 1; }
         if (push && n_entries) go = 1;
         if (steps || push) last_input = now_s();
         if (steps && n_entries) { sel = ((sel + steps) % n_entries + n_entries) % n_entries; browsed = 1; }   /* carousel wraps */

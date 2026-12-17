@@ -143,11 +143,17 @@ fi
 # without SampleBoot. Not done for every OS: OSes that find the card in
 # /proc/mounts, as MPC Simple does, would take the bound autorun/ for the
 # card. The binding ends at power-off.
+# The binding hides autorun/sampleboot/, and this log with it: the log is
+# then reached through a handle on its folder opened before (a mount on top
+# of autorun/ keeps the card busy anyway, so the handle costs nothing more).
 if [ -e "$M/sampleboot.inplace" ] || { [ "$ABOVE" != "$MODS" ] && [ -e "$ABOVE/sampleboot.inplace" ]; }; then
+    exec 4< "$B"
     if mount --bind "$M" "$DIR" 2>/dev/null; then
+        LOG="/proc/$$/fd/4/last-boot.log"
         log "mods/$id runs from autorun/ (sampleboot.inplace)"
         M="$DIR"
     else
+        exec 4<&-
         log "mods/$id: could not bind it over autorun/, running it from mods/"
     fi
 fi

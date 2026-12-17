@@ -17,9 +17,9 @@
 - The list fills exactly the space between the two bars (6 rows), so only the
   middle changes when the view changes; its bottom bar shows the position and
   the controls. (1.1.0-dev4)
-- **Sort order.** Turning K2 sorts the systems A-Z or Z-A; the stock
-  firmware stays first. While a knob turns, the bottom bar shows three boxes
-  under K1, K2 and K3. (1.1.0-dev1; on K2 since dev9)
+- **Sort order.** The systems are sorted A-Z or Z-A, in the options; the
+  stock firmware stays first. (1.1.0-dev1; on K2 from dev9 to dev24, then
+  only in the options)
 - **Favourites.** SHIFT + the left button above the screen adds the system
   shown to the favourites or removes it; a star marks them. The left key
   shows a star: white, yellow when the system is a favourite (dev10). SHIFT + the middle
@@ -64,6 +64,9 @@
   SHIFT + push at once), and the menu reads the card again. While the menu
   runs, nothing keeps a file open on the card: the log is opened for each
   line, and kept in RAM while the card is lent. (1.1.0-dev18)
+- With `sampleboot.inplace`, the last lines of the boot log reach the card
+  again (the system's folder bound over `autorun/` hid
+  `autorun/sampleboot/`, and with it the log). (1.1.0-dev25)
 - SD card on a computer: taking the card back waits up to 15 s for its
   partition, which the system reads again once the computer lets the card go
   (it is gone for a moment, and mounting failed with "No such file or
