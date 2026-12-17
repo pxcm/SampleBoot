@@ -94,7 +94,7 @@ starts from `autorun` should work. These are the ones known to work so far.
 | MPC Simple | 1.0 Beta 1 – Beta 17 | – | Tested | | [mpcsimple.com](https://mpcsimple.com/) |
 | MPCTRACKER | 0.1.0 – 0.1.1 | – | Tested | 0.1.0 needs an empty `sampleboot.inplace` file in its folder (SampleBoot 1.0.2 or later); 0.1.1 doesn't | [jeffwebb-to/mpc-sample-tracker](https://github.com/jeffwebb-to/mpc-sample-tracker) |
 | MPC 600 S | v1.7b – v2.2L | – | Tested | Copy its release folder as it is. Its MPC600S data folder is then inside it: to use the one at the top of the card, add an empty `sampleboot.inplace` file. From v2.2J it starts at once from SampleBoot (before, it waited about 45 s) | [LA-2500/MPC-600-S](https://github.com/LA-2500/MPC-600-S) |
-| Am MOD | r30d-beta3 – r32c | Not yet | Tested | Needs SampleBoot 1.0.3 or later | [AlekseyMalykh/am-mod](https://github.com/AlekseyMalykh/am-mod) |
+| Am MOD | r30d-beta3 – r32e1 | Not yet | Tested | Needs SampleBoot 1.0.3 or later. Copy the contents of its `autorun` folder into `autorun/mods/<name>/` | [AlekseyMalykh/am-mod](https://github.com/AlekseyMalykh/am-mod) |
 | DFOS | V.0.1.105 – V.0.4.4 | – | Tested | V.0.4.4: copy its release folder as it is | – |
 | ODDFORM | 1.2.0 beta | – | User report | | – |
 | Rhythmer OS | 0.2.0 – 0.4.0 | 0.3.0 | Tested; 1.4: user report | Keep its `Rhythmer` and `Samples` folders at the card root | [jazzyrhythmer.github.io/mpc-sample](https://jazzyrhythmer.github.io/mpc-sample/) |
