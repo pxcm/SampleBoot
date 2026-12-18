@@ -281,6 +281,8 @@ B1 goes back to the menu, and the changes are written into `sampleboot.conf`.
 - *Colours*: every colour and opacity of the theme. Push, then turn K1, K2 and K3
   for red, green and blue (an opacity turns with the encoder), over the screen
   that uses it; push again to keep it, B1 or B2 to leave it as it was.
+  Wherever a knob is, turning it all the way right gives 255 and all the way
+  left gives 0, so you never need to turn it back first.
 
 **SD card on a computer.** In the options, *SD card on a computer* lends the card
 to a computer over the USB cable, as a drive: audio and MIDI over USB carry on.

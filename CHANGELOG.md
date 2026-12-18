@@ -64,6 +64,9 @@
   SHIFT + push at once), and the menu reads the card again. While the menu
   runs, nothing keeps a file open on the card: the log is opened for each
   line, and kept in RAM while the card is lent. (1.1.0-dev18)
+- Colours: K1, K2 and K3 reach 0 and 255 from wherever the knob is (all the
+  way left, all the way right). Before, a knob in the middle moved the value
+  only part of the way. (1.1.0-dev28)
 - Firmware 1.4: when the stock app asks again to run the card's script (after
   the stock firmware was chosen, or after another system went back to it),
   Yes brings SampleBoot's menu back. Before, nothing happened. (1.1.0-dev27)
