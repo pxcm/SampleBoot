@@ -59,7 +59,7 @@
 #define BAR_BOT_Y 195 /* the bottom bar covers rows 195-239, its line is row 195 */
 /* Between them, rows 45-194 (150 px) are the same in every view. */
 #define CONFIRM_S 10  /* the switch-off question goes back to the menu after this */
-#define VERSION "1.1.0-dev27"
+#define VERSION "1.1.0-dev28"
 #define ARROW_H 18      /* height of the browse arrows, px */
 #define ARROW_X 18.5    /* centre of the left one: 13 px from the edge, as from the bottom (the right one mirrors it) */
 #define ARROW_SW 1.2    /* their stroke width, px */
@@ -1468,15 +1468,32 @@ static void draw_colours(void) {
     text_center(&FONT_SMALL, W / 2, H - 8, "turn to choose   \xc2\xb7   push to change", W - 16, th.bot_info);
 }
 /* K1-K3 turned by d (raw knob units): red, green and blue. */
-static void col_knobs(const int d[3]) {
-    if (!col_edit || !theme_keys[col_sel].colour || !(d[0] | d[1] | d[2])) return;
+/* K1-K3 moves since the last loop: knob, value before, value after (0-127) */
+static struct { unsigned char k, from, to; } k_ev[96];
+static int k_nev;
+/* K1-K3 are absolute knobs with end stops. The way left to the end of the
+ * knob always covers the way left to the end of the channel: turned right,
+ * the knob's end is 255; turned left, it is 0. Wherever the knob starts,
+ * every value can be reached without turning it back first. The channels are
+ * kept as fractions while the same colour is being changed. */
+static float col_fch[3];
+static uint32_t col_fsrc = 0xffffffff;
+static void col_knobs(void) {
+    if (!col_edit || !theme_keys[col_sel].colour || !k_nev) return;
     uint32_t c = *theme_keys[col_sel].colour;
-    int ch[3] = {(int)(c >> 16 & 255), (int)(c >> 8 & 255), (int)(c & 255)};
-    for (int k = 0; k < 3; k++) {
-        ch[k] += d[k] * 2;
-        ch[k] = ch[k] < 0 ? 0 : ch[k] > 255 ? 255 : ch[k];
+    if (c != col_fsrc) {
+        col_fch[0] = c >> 16 & 255; col_fch[1] = c >> 8 & 255; col_fch[2] = c & 255;
     }
-    *theme_keys[col_sel].colour = rgb(ch[0], ch[1], ch[2]);
+    for (int i = 0; i < k_nev; i++) {
+        float *v = &col_fch[k_ev[i].k];
+        int r = k_ev[i].from, n = k_ev[i].to;
+        if (n > r) *v = 255.f - (255.f - *v) * (127 - n) / (127 - r);
+        else if (n < r) *v = *v * n / r;
+        *v = *v < 0 ? 0 : *v > 255 ? 255 : *v;
+    }
+    int ch[3];
+    for (int k = 0; k < 3; k++) ch[k] = (int)(col_fch[k] + 0.5f);
+    *theme_keys[col_sel].colour = col_fsrc = rgb(ch[0], ch[1], ch[2]);
     col_strip_until = now_s() + 2.0;
     op_ver++;
 }
@@ -2659,7 +2676,13 @@ static int midi_feed(uint8_t b, int *go) {
     }
     if (m_status == 0xb0 && m_d[0] >= 16 && m_d[0] <= 18) {                /* K1-K3, absolute 0-127: how far they turn */
         int k = m_d[0] - 16;
-        if (m_kref[k] >= 0) m_kd[k] += m_d[1] - m_kref[k];   /* the first value only takes hold of the knob */
+        if (m_kref[k] >= 0) {                         /* the first value only takes hold of the knob */
+            m_kd[k] += m_d[1] - m_kref[k];
+            if (k_nev < (int)(sizeof k_ev / sizeof *k_ev) && m_d[1] != m_kref[k]) {
+                k_ev[k_nev].k = (unsigned char)k; k_ev[k_nev].from = (unsigned char)m_kref[k];
+                k_ev[k_nev].to = (unsigned char)m_d[1]; k_nev++;
+            }
+        }
         m_kref[k] = m_d[1];
         return 0;
     }
@@ -3381,7 +3404,7 @@ int main(int argc, char **argv) {
         if (r < 0 && errno != EINTR) { usleep(100000); continue; }
         int steps = 0, push = 0, power = 0, was_shift = shift_held;
         m_button = 0; m_plain = 0; m_npad = 0; m_opts = 0;
-        m_kd[0] = m_kd[1] = m_kd[2] = 0;
+        m_kd[0] = m_kd[1] = m_kd[2] = 0; k_nev = 0;
         for (int k = 0; k < np; k++) {
             if (!(p[k].revents & (POLLIN | POLLERR | POLLHUP))) continue;
             if (p[k].fd == midi) {
@@ -3462,7 +3485,7 @@ int main(int argc, char **argv) {
             if (push && theme_rows()) theme_use(theme_row);
             steps = 0; push = 0;
         } else if (op_open && op_page == 2) {             /* the colours */
-            col_knobs(m_kd);
+            col_knobs();
             if (steps) col_wheel(steps);
             if (push) col_push();
             steps = 0; push = 0;
