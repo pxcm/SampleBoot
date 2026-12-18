@@ -20,7 +20,9 @@ and using it, see the [README](../README.md).
   Melodee 0.8 and later) starts only once per power-on unless that variable
   says the start was asked for.
 - The launcher starts `sampleboot/sampleboot.sh` as its own systemd unit, once
-  per power-on (a marker in `/run`). The script stops the stock app
+  per power-on (a marker in `/run`; on 1.4 the top-level `autorun.sh`, run
+  only after the user's Yes, removes it, and the launcher stops the unit left
+  by an earlier start). The script stops the stock app
   (`ac50.service`) and runs `sampleboot-ui` from RAM.
 - `sampleboot-ui` is a small static aarch64 program. It writes 320×240 BGRX
   frames to `/dev/fb0`. Where there is no `/dev/fb0` (firmware 1.4.0.8: its

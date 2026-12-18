@@ -16,13 +16,17 @@ STUB = """#!/bin/sh
 # SAMPLEBOOT
 # SampleBoot, boot selector for the Akai MPC Sample. The start-up script is
 # sampleboot/sampleboot.sh, the alternative OSes are in mods/<name>/. Runs
-# once per power-on (the marker in /run is gone after a reboot).
+# once per power-on (the marker in /run is gone after a reboot); on firmware
+# 1.4, the autorun.sh at the top of the card removes it when the user says Yes.
 # This file is signed by autorun.check: do not edit.
 D=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 [ -e /run/sampleboot.started ] && exit 0
 : > /run/sampleboot.started
 cp "$D/sampleboot/sampleboot.sh" /run/sampleboot.sh 2>/dev/null || exit 0
 if command -v systemd-run >/dev/null 2>&1; then
+    # a start before this one (firmware 1.4: Yes asked again) left its unit
+    systemctl stop sampleboot.service > /dev/null 2>&1
+    systemctl reset-failed sampleboot.service > /dev/null 2>&1
     systemd-run --unit=sampleboot --no-block --property=Type=oneshot \\
         --property=RemainAfterExit=yes --property=TimeoutStartSec=infinity \\
         /bin/sh /run/sampleboot.sh "$D" > /dev/null 2>&1 && exit 0

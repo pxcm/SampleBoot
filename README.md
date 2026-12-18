@@ -206,8 +206,9 @@ itself. It starts only an `autorun.sh` at the top of the card, and only with
    records permanently that Developer Mode was turned on.
 2. Put the card in. The MPC asks whether to run the script on the card: choose
    **Yes**, and SampleBoot's menu appears.
-3. If you then choose the stock firmware, the MPC may ask again later: choose
-   **No**. SampleBoot doesn't start twice anyway.
+3. When the stock app starts again (you chose the stock firmware, or another
+   system went back to it), the MPC asks again: **Yes** brings SampleBoot's
+   menu back, **No** keeps the stock app.
 
 The menu appears about half a minute later than on 1.3, because the stock app
 starts first and asks. Not every system runs on 1.4 yet (SampQOL does from

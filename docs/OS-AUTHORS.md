@@ -102,9 +102,10 @@ switching the MPC off and on. Today that means a real restart of the MPC
 - On firmware 1.4, the stock app asks again to run the card's script: the
   user chooses Yes, and the menu appears.
 
-Returning to the stock app alone doesn't bring the menu back: SampleBoot
-starts once per power-on, so on 1.4 the stock app may ask again, but the menu
-doesn't appear.
+Returning to the stock app alone brings the menu back only on firmware 1.4
+(SampleBoot 1.1.0 or later): the stock app asks again to run the card's
+script, and Yes starts SampleBoot. On 1.3, SampleBoot starts once per
+power-on, so a restart is the way back.
 
 How to offer it:
 

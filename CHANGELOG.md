@@ -64,6 +64,9 @@
   SHIFT + push at once), and the menu reads the card again. While the menu
   runs, nothing keeps a file open on the card: the log is opened for each
   line, and kept in RAM while the card is lent. (1.1.0-dev18)
+- Firmware 1.4: when the stock app asks again to run the card's script (after
+  the stock firmware was chosen, or after another system went back to it),
+  Yes brings SampleBoot's menu back. Before, nothing happened. (1.1.0-dev27)
 - SD card on a computer: when the card comes back, a message says if
   SampleBoot's folder or program is gone from it (the MPC would start as
   stock next time) or if another version of SampleBoot was copied there (it
