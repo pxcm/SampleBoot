@@ -103,23 +103,23 @@ starts from `autorun` should work. These are the ones known to work so far.
 
 | System | Firmware 1.3.0.12 | Firmware 1.4.0.8 | Checked by | Notes | From |
 |---|---|---|---|---|---|
-| Stock firmware | ✓ | ✓ | Tested; 1.4: user report | On 1.4, checked in the [Virtual MPC Sample](https://github.com/orrpunk-art/virtual-mpc-sample) emulator and on a real MPC | Akai Professional |
+| Stock firmware | ✓ | ✓ | Tested | On 1.4, checked in the [Virtual MPC Sample](https://github.com/orrpunk-art/virtual-mpc-sample) emulator and on a real MPC | Akai Professional |
 | SampQOL OS | 0.1.4.7 – 0.5.2 | 0.5.0 – 0.5.2 | Tested | 0.5.0: copy its release folder as it is (SampleBoot 1.0.6 or later). 16 USB outputs: SampleBoot 1.0.1 or later | [beatops.io/sampqol](https://beatops.io/sampqol) |
-| Melodee | 0.1.0 – 0.18.1 | 0.10.4 | Tested; 1.4: user report | Update it by replacing its folder | [keremimo/melodee-sample](https://github.com/keremimo/melodee-sample) |
-| MPC Simple | 1.0 Beta 1 – Beta 17 | – | Tested | | [mpcsimple.com](https://mpcsimple.com/) |
+| Melodee | 0.1.0 – 0.18.1 | 0.10.4, 1.0.3 | Tested | Update it by replacing its folder | [keremimo/melodee-sample](https://github.com/keremimo/melodee-sample) |
+| MPC Simple | 1.0 Beta 1 – Beta 17 | 1.0 Beta 17 | Tested | | [mpcsimple.com](https://mpcsimple.com/) |
 | MPCTRACKER | 0.1.0 – 0.1.1 | – | Tested | 0.1.0 needs an empty `sampleboot.inplace` file in its folder (SampleBoot 1.0.2 or later); 0.1.1 doesn't | [jeffwebb-to/mpc-sample-tracker](https://github.com/jeffwebb-to/mpc-sample-tracker) |
-| MPC 600 S | v1.7b – v2.2L | – | Tested | Copy its release folder as it is. Its MPC600S data folder is then inside it: to use the one at the top of the card, add an empty `sampleboot.inplace` file. From v2.2J it starts at once from SampleBoot (before, it waited about 45 s) | [LA-2500/MPC-600-S](https://github.com/LA-2500/MPC-600-S) |
-| Am MOD | r30d-beta3 – r32e1 | Not yet | Tested | Needs SampleBoot 1.0.3 or later. Copy the contents of its `autorun` folder into `autorun/mods/<name>/` | [AlekseyMalykh/am-mod](https://github.com/AlekseyMalykh/am-mod) |
-| DFOS | V.0.1.105 – V.0.4.4 | – | Tested | V.0.4.4: copy its release folder as it is | – |
+| MPC 600 S | v1.7b – v2.2L | v2.2L – v2.3 | Tested | Copy its release folder as it is. Its MPC600S data folder is then inside it: to use the one at the top of the card, add an empty `sampleboot.inplace` file. From v2.2J it starts at once from SampleBoot (before, it waited about 45 s) | [LA-2500/MPC-600-S](https://github.com/LA-2500/MPC-600-S) |
+| Am MOD | r30d-beta3 – r32e1 | r33a | Tested | Needs SampleBoot 1.0.3 or later. Copy the contents of its `autorun` folder into `autorun/mods/<name>/`. On firmware 1.4 use r33a, the build for 1.4: it also needs the stock app 1.3.0.12, added with Am MOD's own installer | [AlekseyMalykh/am-mod](https://github.com/AlekseyMalykh/am-mod) |
+| DFOS | V.0.1.105 – V.0.4.4 | V.0.4.4 | Tested | V.0.4.4: copy its release folder as it is | – |
 | ODDFORM | 1.2.0 beta | – | User report | | – |
 | Rhythmer OS | 0.2.0 – 0.4.0 | 0.3.0 | Tested; 1.4: user report | Keep its `Rhythmer` and `Samples` folders at the card root | [jazzyrhythmer.github.io/mpc-sample](https://jazzyrhythmer.github.io/mpc-sample/) |
-| MPC SXL | alpha.0.1.0 | – | Tested | Install it with the SampleBoot option of its installer, or see [MPC SXL](#mpc-sxl) | [mpcsxl.com](https://mpcsxl.com) |
-| D.S.B Pro | RC16b | – | Tested | Its zip is meant for the card root: make a folder in `autorun/mods/` (for example `DSB-Pro`) and put everything from the zip in it (`autorun`, `HS-OS` and the rest), plus an empty `sampleboot.inplace` file. Without that file D.S.B can't reach the folders at the card root | – |
-| MPC Calculator | 0.1.1-beta | – | Tested | | [2wenty2wo/MPC-Calculator](https://github.com/2wenty2wo/MPC-Calculator) |
+| MPC SXL | alpha.0.1.0 | ✓ | Tested | Install it with the SampleBoot option of its installer, or see [MPC SXL](#mpc-sxl) | [mpcsxl.com](https://mpcsxl.com) |
+| D.S.B Pro | RC16b | ✓ | Tested | Its zip is meant for the card root: make a folder in `autorun/mods/` (for example `DSB-Pro`) and put everything from the zip in it (`autorun`, `HS-OS` and the rest), plus an empty `sampleboot.inplace` file. Without that file D.S.B can't reach the folders at the card root | – |
+| MPC Calculator | 0.1.1-beta | 0.1.1-beta | Tested | | [2wenty2wo/MPC-Calculator](https://github.com/2wenty2wo/MPC-Calculator) |
+| DSB | – | 1.0 Beta | Tested | Like D.S.B Pro: its own folder in `autorun/mods/` with everything from the zip, plus an empty `sampleboot.inplace` file | – |
 
-The firmware columns show the versions known to work. *Not yet*: the system
-itself runs only on 1.3.0.12 for now (Am MOD changes the stock app of
-1.3.0.12). *–*: not checked on that firmware yet.
+The firmware columns show the versions known to work. *–*: not checked on that
+firmware yet. *✓*: works, version not noted.
 *Tested*: on the author's MPC Sample.
 *User report*: a user confirmed it works.
 
@@ -212,7 +212,7 @@ itself. It starts only an `autorun.sh` at the top of the card, and only with
 
 The menu appears about half a minute later than on 1.3, because the stock app
 starts first and asks. Not every system runs on 1.4 yet (SampQOL does from
-0.5.0, Am MOD doesn't): see [Works with](#works-with). If the card has an
+0.5.0, Am MOD from r33a): see [Works with](#works-with). If the card has an
 `autorun.sh` at the top from another launcher, replace it with SampleBoot's.
 
 SampleBoot 1.0.5 was tested on a real MPC Sample with 1.4.0.8 (many thanks to
