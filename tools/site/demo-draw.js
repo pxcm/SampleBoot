@@ -302,3 +302,47 @@ function drawToast(scr, th, l1, l2) {
   textCenter(scr, F.label, W / 2, y0 + 27, l1, w - 16, th.POPUP_TITLE);
   textCenter(scr, F.small, W / 2, y0 + 47, l2, w - 12, th.POPUP_TEXT);
 }
+
+/* A colour being changed, as draw_col_preview(): the screen that uses it, and,
+ * while a knob turns (strip true), its name and value with K1, K2 and K3.
+ * c = { i: index in COL_KEYS, list, sel, splash: image or null, strip } */
+function drawColPreview(scr, th, c) {
+  const k = COL_KEYS[c.i], list = c.list;
+  let sel = c.sel < list.length ? c.sel : 0, barAtTop = false;
+  const menu = (view, shift, s) => drawMenuF(scr, th, { list, sel: s, countdown: 10, shift, filter: "", view });
+  if (k.startsWith("TEMPLATE") || k.startsWith("TOP_BAR") || k.startsWith("BOTTOM_BAR")) {
+    const g = list.findIndex(e => !e.pix);                       /* a generated screen */
+    menu("carousel", null, g >= 0 ? g : sel);
+    barAtTop = k.startsWith("BOTTOM_BAR");
+  } else if (k.startsWith("POPUP")) drawConfirm(scr, th, list[sel], sel, list.length, 10);
+  else if (k.startsWith("SWITCHOFF")) drawMessage(scr, th, "Switching off…");
+  else if (k.startsWith("LIST") || k === "FAVOURITE_STAR") {
+    let f = -1, marked = -1;
+    for (let i = 1; i < list.length && f < 0; i++) if (list[i].fav) f = i;
+    if (f < 0 && list.length > 1) { f = list.length > 2 ? 2 : 1; list[f].fav = true; marked = f; }
+    menu("list", null, f > 0 ? f - 1 : 0);
+    if (marked >= 0) list[marked].fav = false;
+  } else if (k.startsWith("SHIFT")) menu("carousel", { fav: list[sel].fav, favOnly: false, list: false }, sel);
+  else if (k === "SPLASH_BEAM") {
+    if (c.splash) drawSplashBands(scr, c.splash, Math.trunc(H * 15 / SPLASH_BANDS), 255, th.SPLASH_BEAM); else scr.clear(0);
+  } else if (k.startsWith("KEYPAD")) {
+    const kp = new Keypad(); kp.text = "sa"; kp.pend = 6; kp.pendI = 0; kp.hit = 1;
+    drawKeypadF(scr, th, kp, list.filter(e => nameHas(entryLabel(e), "sam")), 0, 10, null);
+  }
+  if (!c.strip) return;
+  const y0 = barAtTop ? 0 : H - 50, isC = !k.endsWith("_OPACITY");
+  scr.fill(0, y0, W, 50, 0x000000, 255);
+  scr.fill(0, barAtTop ? 49 : y0, W, 1, 0x505054, 255);
+  const v = isC ? hex6(th[k]) : th[k] + " %";
+  drawText(scr, F.small, 10, y0 + 15, COL_LABEL[c.i], 0xe1e1e4);
+  drawText(scr, F.small, W - 10 - textW(F.small, v), y0 + 15, v, 0xffffff);
+  if (!isC) { textCenter(scr, F.small, W / 2, y0 + 38, "turn the wheel   ·   push to keep", W - 16, 0x8a8a94); return; }
+  const nm = ["K1  RED", "K2  GREEN", "K3  BLUE"], tint = [0xff5050, 0x50e070, 0x60a0ff];
+  for (let j = 0; j < 3; j++) {
+    const val = th[k] >> (16 - 8 * j) & 255, bx = 10 + j * 102, bw = 96, s = String(val);
+    drawText(scr, F.small, bx, y0 + 35, nm[j], tint[j]);
+    drawText(scr, F.small, bx + bw - textW(F.small, s), y0 + 35, s, 0xffffff);
+    scr.fill(bx, y0 + 41, bw, 3, 0x3c3c40, 255);
+    scr.fill(bx, y0 + 41, Math.trunc(bw * val / 255), 3, tint[j], 255);
+  }
+}
