@@ -158,7 +158,7 @@ SampleBoot's `autorun.sh` to the top of the card again.
 
 **Back up your SD card first.**
 
-1. Download `SampleBoot-1.0.7.zip` from
+1. Download `SampleBoot-1.1.0.zip` from
    [Releases](../../releases) and unzip it.
 2. Copy its `autorun` folder and its `autorun.sh` file to the top level of the
    SD card. (Firmware 1.3.0.12 only needs the folder; 1.4 needs the file too.)

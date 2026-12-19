@@ -4,9 +4,9 @@ What's planned for SampleBoot. The idea: do more with SampleBoot and make it
 nicer to use, without weighing it down. Plans can change: ideas and feedback
 are welcome in the [issues](https://github.com/pxcm/SampleBoot/issues).
 
-## 1.1.0 (in testing)
+## 1.1.0 (released)
 
-Built and being tested on the MPC, first on firmware 1.3.0.12, then on 1.4.0.8.
+Released in December 2026, tested on the MPC with firmware 1.3.0.12 and 1.4.0.8.
 
 ### Finding your system
 
@@ -46,7 +46,9 @@ Built and being tested on the MPC, first on firmware 1.3.0.12, then on 1.4.0.8.
   POWER, as Am MOD does for its restart). Only the system knows how to stop
   itself cleanly and save the user's work, so the system starts the return;
   SampleBoot would give it a way to call the menu back. Taking the card out
-  and putting it back is not an option.
+  and putting it back is not an option. On firmware 1.4 there is already a
+  way back: when the stock app starts again, answering Yes to its question
+  brings the menu back.
   ([#4](https://github.com/pxcm/SampleBoot/issues/4))
 - **Hide systems.** Take a system out of the menu without renaming its folder.
   Planned for 1.1.0, left out for now: with favourites and the filter by name,

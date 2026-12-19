@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 (in progress)
+## 1.1.0
 
 **Changed**
 - The lines under the top bar and over the bottom bar are 1 px and dark grey
