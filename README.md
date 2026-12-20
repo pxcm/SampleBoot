@@ -112,8 +112,7 @@ starts from `autorun` should work. These are the ones known to work so far.
 | MPC 600 S | v1.7b – v2.2L | v2.2L – v2.3 | Tested | Copy its release folder as it is. Its MPC600S data folder is then inside it: to use the one at the top of the card, add an empty `sampleboot.inplace` file. From v2.2J it starts at once from SampleBoot (before, it waited about 45 s) | [LA-2500/MPC-600-S](https://github.com/LA-2500/MPC-600-S) |
 | Am MOD | r30d-beta3 – r32e1 | r33a | Tested | Needs SampleBoot 1.0.3 or later. Copy the contents of its `autorun` folder into `autorun/mods/<name>/`. On firmware 1.4 use r33a, the build for 1.4: it also needs the stock app 1.3.0.12, added with Am MOD's own installer | [AlekseyMalykh/am-mod](https://github.com/AlekseyMalykh/am-mod) |
 | DFOS | V.0.1.105 – V.0.4.4 | V.0.4.4 | Tested | V.0.4.4: copy its release folder as it is | – |
-| ODDFORM | 1.2.0 beta | – | User report | | – |
-| Rhythmer OS | 0.2.0 – 0.4.0 | 0.3.0 | Tested; 1.4: user report | Keep its `Rhythmer` and `Samples` folders at the card root | [jazzyrhythmer.github.io/mpc-sample](https://jazzyrhythmer.github.io/mpc-sample/) |
+| Rhythmer OS | 0.2.0 – 0.4.0 | 0.3.0 – 0.4.0 | Tested | Keep its `Rhythmer` and `Samples` folders at the card root | [jazzyrhythmer.github.io/mpc-sample](https://jazzyrhythmer.github.io/mpc-sample/) |
 | MPC SXL | alpha.0.1.0 | ✓ | Tested | Install it with the SampleBoot option of its installer, or see [MPC SXL](#mpc-sxl) | [mpcsxl.com](https://mpcsxl.com) |
 | DSB | Pro RC16b | 1.0 Beta | Tested | Its zip is meant for the card root: make a folder in `autorun/mods/` (for example `DSB-Pro`) and put everything from the zip in it (`autorun`, `HS-OS` and the rest), plus an empty `sampleboot.inplace` file. Without that file DSB can't reach the folders at the card root | – |
 | MPC Calculator | 0.1.1-beta | 0.1.1-beta | Tested | | [2wenty2wo/MPC-Calculator](https://github.com/2wenty2wo/MPC-Calculator) |
