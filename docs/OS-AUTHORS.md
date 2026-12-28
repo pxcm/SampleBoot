@@ -109,8 +109,10 @@ power-on, so a restart is the way back.
 
 How to offer it:
 
-- **POWER**, as Am MOD does: when the user presses it, show a short choice,
-  for example *Switch off* and *Restart*, with the encoder or B1–B3 to pick.
+- **A menu item**, as Am MOD does with its *Bootloader* option: one choice in
+  your own menu that restarts the MPC.
+- **Or POWER**: when the user presses it, show a short choice, for example
+  *Switch off* and *Restart*, with the encoder or B1–B3 to pick.
 - **Or a key combination** that is hard to press by mistake, for example
   SHIFT + B1 + B3, or SHIFT held while pressing POWER.
 - **Save first, or ask.** Before restarting, save the user's work or ask

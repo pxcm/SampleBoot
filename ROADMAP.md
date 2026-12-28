@@ -50,8 +50,8 @@ Released in December 2026, tested on the MPC with firmware 1.3.0.12 and 1.4.0.8.
 ## Being evaluated
 
 - **Back to the menu without switching off.** From a running system, go back
-  to SampleBoot's menu with a button the system offers (a key combination, or
-  POWER, as Am MOD does for its restart). Only the system knows how to stop
+  to SampleBoot's menu with an option the system offers (a menu item, as Am
+  MOD's *Bootloader* restart, a key combination, or POWER). Only the system knows how to stop
   itself cleanly and save the user's work, so the system starts the return;
   SampleBoot would give it a way to call the menu back. Taking the card out
   and putting it back is not an option. On firmware 1.4 there is already a
