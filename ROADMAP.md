@@ -39,6 +39,14 @@ Released in December 2026, tested on the MPC with firmware 1.3.0.12 and 1.4.0.8.
   `SPLASH_STYLE` (`bands` or `lines`, the 1.0 animation) and `SPLASH_BEAM`
   (the colour of the scan line).
 
+## Next
+
+- Clearer log when the menu can't start. Today `last-boot.log` says
+  "sampleboot-ui missing" both when the file isn't on the card and when it is
+  there but can't be copied to memory: the log will say which, with the file's
+  size, so a broken or incomplete copy is easy to spot.
+  ([#18](https://github.com/pxcm/SampleBoot/issues/18))
+
 ## Being evaluated
 
 - **Back to the menu without switching off.** From a running system, go back
